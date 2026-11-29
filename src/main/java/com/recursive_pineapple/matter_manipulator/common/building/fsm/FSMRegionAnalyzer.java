@@ -104,7 +104,7 @@ public class FSMRegionAnalyzer extends FSM<FSMRegionAnalyzer.State, FSMRegionAna
         PendingBlock pending = spec.instantiate(world, voxel.x, voxel.y, voxel.z);
 
         if (checkTiles) {
-            pending.analyze(world.getTileEntity(voxel.x, voxel.y, voxel.z), PendingBlock.ANALYZE_ALL & ~PendingBlock.ANALYZE_ARCH);
+            pending.analyze(world.getTileEntity(voxel.x, voxel.y, voxel.z), PendingBlock.ANALYZE_OPTIONAL);
         }
 
         // FMP blocks (multiparts), vis relays and the like depend on adjacent blocks for support,
