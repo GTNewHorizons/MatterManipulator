@@ -581,6 +581,7 @@ public class PendingBlock extends Location {
     public static final int ANALYZE_CB = 0b1 << counter++;
     public static final int ANALYZE_INV = 0b1 << counter++;
     public static final int ANALYZE_ALL = -1;
+    public static final int ANALYZE_OPTIONAL = ANALYZE_ALL & ~ANALYZE_ARCH & ~ANALYZE_CB;
 
     public PendingBlock analyze(TileEntity te, int flags) {
         if (te != null) {

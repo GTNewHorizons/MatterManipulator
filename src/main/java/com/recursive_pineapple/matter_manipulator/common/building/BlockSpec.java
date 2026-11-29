@@ -1,6 +1,7 @@
 package com.recursive_pineapple.matter_manipulator.common.building;
 
 import static com.recursive_pineapple.matter_manipulator.common.utils.Mods.ArchitectureCraft;
+import static com.recursive_pineapple.matter_manipulator.common.utils.Mods.CarpentersBlocks;
 
 import java.util.ArrayList;
 import java.util.EnumMap;
@@ -67,6 +68,10 @@ public class BlockSpec implements ImmutableBlockSpec {
     @SerializedName("a")
     public ArchitectureCraftAnalysisResult arch;
 
+    @com.recursive_pineapple.matter_manipulator.asm.Optional(Names.CARPENTERS_BLOCKS)
+    @SerializedName("c")
+    public CarpentersBlocksAnalysisResult cb;
+
     @SerializedName("i")
     @Nullable
     public Map<String, JsonElement> intrinsicProperties;
@@ -91,6 +96,7 @@ public class BlockSpec implements ImmutableBlockSpec {
         stack = null;
         intrinsicProperties = null;
         if (ArchitectureCraft.isModLoaded()) arch = null;
+        if (CarpentersBlocks.isModLoaded()) cb = null;
 
         return this;
     }
@@ -293,6 +299,10 @@ public class BlockSpec implements ImmutableBlockSpec {
             pendingBlock.arch = arch.clone();
         }
 
+        if (CarpentersBlocks.isModLoaded() && cb != null) {
+            pendingBlock.cb = cb.clone();
+        }
+
         return pendingBlock;
     }
 
@@ -309,6 +319,7 @@ public class BlockSpec implements ImmutableBlockSpec {
         dup.itemId = itemId;
         dup.stack = stack;
         if (ArchitectureCraft.isModLoaded()) dup.arch = arch == null ? null : arch.clone();
+        if (CarpentersBlocks.isModLoaded()) dup.cb = cb == null ? null : cb.clone();
 
         return dup;
     }
@@ -453,6 +464,10 @@ public class BlockSpec implements ImmutableBlockSpec {
 
         if (Mods.ArchitectureCraft.isModLoaded()) {
             spec.arch = ArchitectureCraftAnalysisResult.analyze(world.getTileEntity(x, y, z));
+        }
+
+        if (CarpentersBlocks.isModLoaded()) {
+            spec.cb = CarpentersBlocksAnalysisResult.analyze(world.getTileEntity(x, y, z));
         }
 
         Map<String, BlockProperty<?>> properties = new Object2ObjectOpenHashMap<>();
