@@ -1264,6 +1264,7 @@ public class BlockPropertyRegistry {
     @Optional(Names.OPEN_COMPUTERS)
     private static void initOpenComputers() {
         registerIntrinsicProperty(InteropConstants.OC_TRANSPOSER.getBlock(), new OpenComputersTransposerFluidTransferRateProperty());
+        registerIntrinsicProperty(InteropConstants.OC_TRANSPOSER.getBlock(), new OpenComputersTransposerTierProperty());
         registerIntrinsicProperty(InteropConstants.OC_MICROCONTROLLER.getBlock(), new OpenComputersMicrocontrollerPartsProperty());
         registerTileEntityInterfaceProperty(
             Rotatable.class,
@@ -1976,7 +1977,7 @@ public class BlockPropertyRegistry {
 
         @Override
         public JsonElement getValue(ItemStack stack) {
-            int fluidTransferRate = new TransposerData(stack).fluidTransferRate();
+            long fluidTransferRate = new TransposerData(stack).fluidTransferRate();
             return new JsonPrimitive(fluidTransferRate);
         }
 
@@ -1994,7 +1995,7 @@ public class BlockPropertyRegistry {
         @Override
         public void setValue(ItemStack stack, JsonElement value) {
             NBTTagCompound tag = stack.getTagCompound() != null ? stack.getTagCompound() : new NBTTagCompound();
-            tag.setInteger(TransposerData.FLUID_TRANSFER_RATE(), value.getAsInt());
+            tag.setLong(TransposerData.FLUID_TRANSFER_RATE(), value.getAsLong());
             stack.setTagCompound(tag);
         }
 
@@ -2003,10 +2004,63 @@ public class BlockPropertyRegistry {
             TileEntity te = world.getTileEntity(x, y, z);
 
             if (te instanceof Transposer transposer) {
-                NBTTagCompound tag = new NBTTagCompound();
-                tag.setInteger(TransposerData.FLUID_TRANSFER_RATE(), value.getAsInt());
+                // not info().load(tag): it would also clear the tier name, which comes from the placed item
+                transposer.info().fluidTransferRate_$eq(value.getAsLong());
+            } else {
+                throw new IllegalStateException("expected " + te + " to be a Transposer");
+            }
+        }
+    }
 
-                transposer.info().load(tag);
+    /// The tier name of a GTNH tiered transposer ("LuV"), stored in the item next to the rate. The item lookup compares
+    /// the whole NBT, so without it a tiered transposer would never be found.
+    private static class OpenComputersTransposerTierProperty implements IntrinsicProperty {
+
+        @Override
+        public String getName() {
+            return "tier";
+        }
+
+        @Override
+        public boolean hasValue(ItemStack stack) {
+            return InteropConstants.OC_TRANSPOSER.matches(stack);
+        }
+
+        @Override
+        public boolean hasValue(IBlockAccess world, int x, int y, int z) {
+            return world.getTileEntity(x, y, z) instanceof Transposer transposer && transposer.info().tier().isDefined();
+        }
+
+        @Override
+        public JsonElement getValue(ItemStack stack) {
+            scala.Option<String> tier = new TransposerData(stack).tier();
+            return tier.isDefined() ? new JsonPrimitive(tier.get()) : null;
+        }
+
+        @Override
+        public JsonElement getValue(IBlockAccess world, int x, int y, int z) {
+            TileEntity te = world.getTileEntity(x, y, z);
+
+            if (te instanceof Transposer transposer) {
+                return new JsonPrimitive(transposer.info().tier().get());
+            } else {
+                throw new IllegalStateException("expected " + te + " to be a Transposer");
+            }
+        }
+
+        @Override
+        public void setValue(ItemStack stack, JsonElement value) {
+            NBTTagCompound tag = stack.getTagCompound() != null ? stack.getTagCompound() : new NBTTagCompound();
+            tag.setString(TransposerData.TIER(), value.getAsString());
+            stack.setTagCompound(tag);
+        }
+
+        @Override
+        public void setValue(IBlockAccess world, int x, int y, int z, JsonElement value) {
+            TileEntity te = world.getTileEntity(x, y, z);
+
+            if (te instanceof Transposer transposer) {
+                transposer.info().tier_$eq(scala.Option.apply(value.getAsString()));
             } else {
                 throw new IllegalStateException("expected " + te + " to be a Transposer");
             }
