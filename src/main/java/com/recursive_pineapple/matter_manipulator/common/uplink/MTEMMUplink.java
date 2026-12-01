@@ -21,7 +21,10 @@ import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.tileentity.TileEntity;
+import net.minecraft.util.ChatComponentText;
+import net.minecraft.util.ChatStyle;
 import net.minecraft.util.EnumChatFormatting;
+import net.minecraft.util.IChatComponent;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.StatCollector;
 import net.minecraft.world.World;
@@ -69,6 +72,7 @@ import appeng.api.storage.data.IAEItemStack;
 
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
+import com.gtnewhorizon.gtnhlib.chat.customcomponents.ChatComponentNumber;
 import com.gtnewhorizon.structurelib.alignment.constructable.ISurvivalConstructable;
 import com.gtnewhorizon.structurelib.structure.IStructureDefinition;
 import com.gtnewhorizon.structurelib.structure.ISurvivalBuildEnvironment;
@@ -437,19 +441,17 @@ public class MTEMMUplink extends MTEExtendedPowerMultiBlockBase<MTEMMUplink> imp
     }
 
     @Override
-    public String[] getInfoData() {
-        List<String> info = new ArrayList<>(Arrays.asList(super.getInfoData()));
+    public void getInfoData(List<IChatComponent> info) {
+        super.getInfoData(info);
 
         info.add(
-            String.format(
-                "Stored Plasma: %s%,d%s EU",
-                EnumChatFormatting.YELLOW,
-                pendingPlasmaEU,
-                EnumChatFormatting.WHITE
-            )
+            new ChatComponentText("Stored Plasma: ")
+                .appendSibling(
+                    new ChatComponentNumber(pendingPlasmaEU)
+                        .setChatStyle(new ChatStyle().setColor(EnumChatFormatting.YELLOW))
+                )
+                .appendText(" EU")
         );
-
-        return info.toArray(new String[0]);
     }
 
     @Override
