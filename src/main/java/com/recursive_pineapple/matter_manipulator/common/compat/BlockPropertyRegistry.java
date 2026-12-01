@@ -2012,8 +2012,8 @@ public class BlockPropertyRegistry {
         }
     }
 
-    /// The tier name of a GTNH tiered transposer ("LuV"), stored in the item next to the rate. The item lookup compares
-    /// the whole NBT, so without it a tiered transposer would never be found.
+    /// The tier name of a GTNH tiered transposer ("LuV"), stored in the item next to the rate. The item lookup compares the
+    /// whole NBT, so without it a tiered transposer would never be found.
     private static class OpenComputersTransposerTierProperty implements IntrinsicProperty {
 
         @Override
