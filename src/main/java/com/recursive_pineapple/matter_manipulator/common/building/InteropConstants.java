@@ -8,6 +8,9 @@ import java.util.function.IntPredicate;
 import javax.annotation.Nullable;
 
 import net.minecraft.block.Block;
+import net.minecraft.block.BlockBed;
+import net.minecraft.block.BlockDoor;
+import net.minecraft.block.BlockDoublePlant;
 import net.minecraft.block.material.MaterialLiquid;
 import net.minecraft.block.material.MaterialTransparent;
 import net.minecraft.init.Blocks;
@@ -274,6 +277,11 @@ public class InteropConstants {
 
         if (FMP_BLOCK.matches(block, metadata)) return true;
         if (AE_BLOCK_CABLE.matches(block, metadata)) return true;
+
+        // Vanilla multi-block
+        if (block instanceof BlockDoor && (metadata & 8) != 0) return true;
+        if (block instanceof BlockDoublePlant && (metadata & 8) != 0) return true;
+        if (block instanceof BlockBed && BlockBed.isBlockHeadOfBed(metadata)) return true;
 
         return false;
     }
