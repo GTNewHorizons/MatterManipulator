@@ -2,26 +2,83 @@ package com.recursive_pineapple.matter_manipulator.common.building.fsm;
 
 import static com.recursive_pineapple.matter_manipulator.common.utils.MMUtils.sendErrorToPlayer;
 import static com.recursive_pineapple.matter_manipulator.common.utils.MMUtils.sendInfoToPlayer;
+import static com.recursive_pineapple.matter_manipulator.common.utils.MMUtils.sendWarningToPlayer;
 
+import java.io.File;
 import java.util.ArrayDeque;
 import java.util.Deque;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Map;
 
+import net.minecraft.block.Block;
+import net.minecraft.block.BlockBasePressurePlate;
+import net.minecraft.block.BlockBed;
+import net.minecraft.block.BlockDirectional;
+import net.minecraft.block.BlockDoor;
+import net.minecraft.block.BlockDoublePlant;
+import net.minecraft.block.BlockSign;
+import net.minecraft.block.BlockTrapDoor;
+import net.minecraft.block.material.Material;
+import net.minecraft.entity.Entity;
+import net.minecraft.entity.item.EntityItem;
 import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.init.Blocks;
 import net.minecraft.item.ItemStack;
+import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.profiler.Profiler;
+import net.minecraft.tileentity.TileEntity;
+import net.minecraft.util.IChatComponent;
 import net.minecraft.world.World;
+import net.minecraft.world.WorldProvider;
+import net.minecraft.world.WorldSettings;
+import net.minecraft.world.biome.BiomeGenBase;
+import net.minecraft.world.chunk.IChunkProvider;
+import net.minecraft.world.chunk.storage.IChunkLoader;
+import net.minecraft.world.storage.IPlayerFileData;
+import net.minecraft.world.storage.ISaveHandler;
+import net.minecraft.world.storage.WorldInfo;
+
+import net.minecraftforge.common.MinecraftForge;
 
 import com.gtnewhorizon.gtnhlib.chat.customcomponents.ChatComponentNumber;
+import com.gtnewhorizon.gtnhlib.util.CoordinatePacker;
+import com.gtnewhorizon.structurelib.util.XSTR;
 import com.recursive_pineapple.matter_manipulator.MMMod;
+import com.recursive_pineapple.matter_manipulator.asm.Optional;
+import com.recursive_pineapple.matter_manipulator.common.building.AbstractBuildable;
 import com.recursive_pineapple.matter_manipulator.common.building.BlockSpec;
-import com.recursive_pineapple.matter_manipulator.common.building.PendingMove;
+import com.recursive_pineapple.matter_manipulator.common.building.MultipartAnalysisResult;
+import com.recursive_pineapple.matter_manipulator.common.building.PendingBlock;
 import com.recursive_pineapple.matter_manipulator.common.building.ProxiedWorld;
+import com.recursive_pineapple.matter_manipulator.common.building.movers.AEBlockMover;
+import com.recursive_pineapple.matter_manipulator.common.building.movers.BlockMover;
+import com.recursive_pineapple.matter_manipulator.common.building.movers.BlockMovers;
+import com.recursive_pineapple.matter_manipulator.common.building.movers.FMPBlock;
+import com.recursive_pineapple.matter_manipulator.common.building.movers.MoveApplyContext;
 import com.recursive_pineapple.matter_manipulator.common.items.manipulator.ItemMatterManipulator;
 import com.recursive_pineapple.matter_manipulator.common.items.manipulator.Location;
+import com.recursive_pineapple.matter_manipulator.common.items.manipulator.MMConfig;
 import com.recursive_pineapple.matter_manipulator.common.items.manipulator.MMState;
 import com.recursive_pineapple.matter_manipulator.common.networking.SoundResource;
+import com.recursive_pineapple.matter_manipulator.common.utils.BigFluidStack;
+import com.recursive_pineapple.matter_manipulator.common.utils.BigItemStack;
+import com.recursive_pineapple.matter_manipulator.common.utils.FluidId;
+import com.recursive_pineapple.matter_manipulator.common.utils.ItemId;
+import com.recursive_pineapple.matter_manipulator.common.utils.MMUtils;
+import com.recursive_pineapple.matter_manipulator.common.utils.Mods;
 import com.recursive_pineapple.matter_manipulator.common.utils.scheduler.FSM;
+import com.recursive_pineapple.matter_manipulator.common.utils.voxels.BoundingBoxIterator;
+import com.recursive_pineapple.matter_manipulator.mixin.BlockCaptureDrops;
 
-import it.unimi.dsi.fastutil.Pair;
+import org.joml.Vector3i;
+
+import WayofTime.alchemicalWizardry.api.event.TeleposeEvent;
+import it.unimi.dsi.fastutil.booleans.BooleanObjectImmutablePair;
+import it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap;
+import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
+import it.unimi.dsi.fastutil.objects.Object2LongMap;
+import it.unimi.dsi.fastutil.objects.Object2LongOpenHashMap;
 
 /**
  * Handles all moving logic incrementally.
@@ -30,7 +87,7 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
 
     public enum State {
 
-        INIT_PENDING_MOVE,
+        INIT_VOXELS,
         INIT_MOVES,
         PREPARE_FOR_MOVE,
         INIT_TO_MOVE,
@@ -42,7 +99,7 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
 
         public static class NAMES {
 
-            public static final String INIT_PENDING_MOVE = "INIT_PENDING_MOVE";
+            public static final String INIT_VOXELS = "INIT_VOXELS";
             public static final String INIT_MOVES = "INIT_MOVES";
             public static final String PREPARE_FOR_MOVE = "PREPARE_FOR_MOVE";
             public static final String INIT_TO_MOVE = "INIT_TO_MOVE";
@@ -60,15 +117,20 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
     public final ItemStack stack;
     public final ItemMatterManipulator.ManipulatorTier tier;
 
-    /**
-     * TODO:
-     * We're still using PendingMove because
-     * block movers still depends on it
-     * instead of a standalone ctx
-     */
-    protected PendingMove pendingMove;
+    protected BoundingBoxIterator voxelIterator;
+    protected Deque<Move> moves;
+    protected Map<Long, Move> movesTable;
+    protected Map<Long, Long> movesDestTable;
+    protected AbstractBuildable buildable;
+    protected FSMMoveApplyContext moveContext;
+    protected InterceptedWorld interceptedWorldS;
+    protected InterceptedWorld interceptedWorldD;
+
     protected boolean firstPass = true;
+    protected boolean secondPass;
+    protected boolean hasOverlap;
     protected int firstPassRemaining;
+    protected int secondPassRemaining;
     protected ProxiedWorld proxiedWorld;
     protected BlockSpec source;
     protected BlockSpec target;
@@ -77,12 +139,19 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
     protected boolean finished;
     protected long lastPostMessageTick;
 
-    protected Deque<Pair<Location, Location>> toMove;
+    protected Deque<Move> toMove;
     protected int toMoveAmount;
     protected int moveOperation = -1;
+    protected int shuffledWithoutProgress;
+
+    protected int moveOffsetX, moveOffsetY, moveOffsetZ;
+    protected int srcMinX, srcMinY, srcMinZ, srcMaxX, srcMaxY, srcMaxZ;
+
+    /** State that block movers carry from remove() to place(), keyed by the removed block's state object. */
+    protected Map<Object, Object> moverState;
 
     public FSMMove(MMState state, EntityPlayer player, ItemStack stack, ItemMatterManipulator.ManipulatorTier tier) {
-        super(State.INIT_PENDING_MOVE, State.FINISH);
+        super(State.INIT_VOXELS, State.FINISH);
 
         this.state = state;
         this.player = player;
@@ -100,17 +169,36 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
     }
 
     public int getRemainingAmount() {
-        if (pendingMove == null) return 0;
-        int moveAmount = pendingMove.moves != null ? pendingMove.moves.size() : 0;
+        if (moves == null) return 0;
+        int moveAmount = moves.size();
         int toMoveAmount = toMove != null ? toMove.size() : 0;
         return moveAmount + toMoveAmount;
     }
 
     public void finishMove() {
         if (finished) return;
-        if (pendingMove != null) {
-            pendingMove.actuallyGivePlayerStuff();
-            if (!pendingMove.pendingItems.isEmpty() || !pendingMove.pendingFluids.isEmpty()) {
+        if (buildable != null) {
+            if (Mods.AppliedEnergistics2.isModLoaded()) {
+                AEBlockMover.updateCraftingClusters(getMoverState());
+            }
+
+            // Refund drops from blocks that were lost
+            for (Move move : movesTable.values()) {
+                if (!move.snapshotted()) continue;
+                if (move.items != null) {
+                    for (Object2LongMap.Entry<ItemId> item : move.items.object2LongEntrySet()) {
+                        buildable.pendingItems.merge(item.getKey(), item.getLongValue(), Long::sum);
+                    }
+                }
+                if (move.fluids != null) {
+                    for (Object2LongMap.Entry<FluidId> fluid : move.fluids.object2LongEntrySet()) {
+                        buildable.pendingFluids.merge(fluid.getKey(), fluid.getLongValue(), Long::sum);
+                    }
+                }
+            }
+
+            buildable.actuallyGivePlayerStuff();
+            if (!buildable.pendingItems.isEmpty() || !buildable.pendingFluids.isEmpty()) {
                 MMMod.LOG.error("Move stopped without delivering all items! There's a bug somewhere!");
             }
         }
@@ -132,36 +220,147 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
         lastPostMessageTick = getLastWorkingTick();
     }
 
-    @FSM.Event(State.NAMES.INIT_PENDING_MOVE)
-    protected boolean initPendingMove() {
-        pendingMove = new PendingMove(player, state, tier);
+    public int getMoveOffsetX() {
+        return moveOffsetX;
+    }
+
+    public int getMoveOffsetY() {
+        return moveOffsetY;
+    }
+
+    public int getMoveOffsetZ() {
+        return moveOffsetZ;
+    }
+
+    public int getSrcMinX() {
+        return srcMinX;
+    }
+
+    public int getSrcMinY() {
+        return srcMinY;
+    }
+
+    public int getSrcMinZ() {
+        return srcMinZ;
+    }
+
+    public int getSrcMaxX() {
+        return srcMaxX;
+    }
+
+    public int getSrcMaxY() {
+        return srcMaxY;
+    }
+
+    public int getSrcMaxZ() {
+        return srcMaxZ;
+    }
+
+    public boolean isInSourceRegion(int x, int y, int z) {
+        return x >= srcMinX && x <= srcMaxX && y >= srcMinY && y <= srcMaxY && z >= srcMinZ && z <= srcMaxZ;
+    }
+
+    public Map<Object, Object> getMoverState() {
+        return moverState;
+    }
+
+    protected boolean isConfigValid() {
+        if (state.config.coordC == null) return false;
+        if (state.config.coordA.getWorld() != state.config.coordC.getWorld()) return false;
         return true;
     }
 
-    @FSM.Transition(from = State.NAMES.INIT_PENDING_MOVE, to = State.NAMES.INIT_MOVES)
-    protected boolean pendingMoveInitialized() {
-        return pendingMove != null;
+    @FSM.Event(State.NAMES.INIT_VOXELS)
+    protected boolean initVoxelIterator() {
+        Location startA = state.config.coordA;
+        Location startB = state.config.coordB;
+        Location dest = state.config.coordC;
+
+        if (dest == null) return false;
+
+        int x1 = startA.x;
+        int y1 = startA.y;
+        int z1 = startA.z;
+        int x2 = startB.x;
+        int y2 = startB.y;
+        int z2 = startB.z;
+
+        int minX = Math.min(x1, x2);
+        int minY = Math.min(y1, y2);
+        int minZ = Math.min(z1, z2);
+        int maxX = Math.max(x1, x2);
+        int maxY = Math.max(y1, y2);
+        int maxZ = Math.max(z1, z2);
+
+        moveOffsetX = dest.x - startA.x;
+        moveOffsetY = dest.y - startA.y;
+        moveOffsetZ = dest.z - startA.z;
+        srcMinX = minX;
+        srcMinY = minY;
+        srcMinZ = minZ;
+        srcMaxX = maxX;
+        srcMaxY = maxY;
+        srcMaxZ = maxZ;
+
+        Vector3i deltas = MMUtils.getRegionDeltas(startA, startB);
+        voxelIterator = new BoundingBoxIterator(startA, deltas);
+
+        moves = new ArrayDeque<>();
+        movesTable = new Long2ObjectOpenHashMap<>();
+        movesDestTable = new Long2LongOpenHashMap();
+        moverState = new IdentityHashMap<>();
+
+        return true;
+    }
+
+    @FSM.Transition(from = State.NAMES.INIT_VOXELS, to = State.NAMES.INIT_MOVES)
+    protected boolean voxelIteratorInitialized() {
+        return voxelIterator != null && isConfigValid();
+    }
+
+    @FSM.Transition(from = State.NAMES.INIT_VOXELS, to = State.NAMES.FINISH)
+    protected boolean crossdimNotAllowed() {
+        return !isConfigValid();
     }
 
     @FSM.Event(State.NAMES.INIT_MOVES)
     protected boolean initMoves() {
-        // TODO: Implement schedulable moves analyzer
-        pendingMove.initMoves();
+        if (!voxelIterator.hasNext()) return true;
+
+        Vector3i voxelSrc = voxelIterator.next();
+        Vector3i voxelDest = new Vector3i(voxelSrc.x, voxelSrc.y, voxelSrc.z);
+
+        voxelDest.sub(state.config.coordA.toVec());
+        voxelDest.add(state.config.coordC.toVec());
+
+        Location src = new Location(state.config.coordA.getWorld(), voxelSrc);
+        Location dest = new Location(state.config.coordC.getWorld(), voxelDest);
+        Move move = new Move(src, dest);
+
+        moves.addLast(move);
+        movesTable.put(move.pack, move);
+        movesDestTable.put(move.destPack, move.pack);
+
         return true;
     }
 
     @FSM.Transition(from = State.NAMES.INIT_MOVES, to = State.NAMES.PREPARE_FOR_MOVE)
     protected boolean movesInitialized() {
-        return pendingMove.moves != null;
+        return !voxelIterator.hasNext();
     }
 
     @FSM.Event(State.NAMES.PREPARE_FOR_MOVE)
     protected boolean prepareForMove() {
-        firstPassRemaining = pendingMove.moves.size();
+        buildable = new AbstractBuildable(player, state, tier);
+        moveContext = new FSMMoveApplyContext(this, movesTable, buildable, null);
+        firstPassRemaining = moves.size();
         source = new BlockSpec();
         target = new BlockSpec();
         lastPostMessageTick = getLastWorkingTick();
-        proxiedWorld = new ProxiedWorld(world);
+        proxiedWorld = state.config.coordA.getWorld() == world ? new ProxiedMoveWorld(world) : new ProxiedWorld(world);
+
+        interceptedWorldS = new InterceptedWorld(state.config.coordA.getWorld());
+        interceptedWorldD = new InterceptedWorld(state.config.coordC.getWorld());
 
         resetBudget();
 
@@ -181,9 +380,10 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
         toMoveAmount = toMove.size();
         moveOperation = 0;
         firstPass = firstPassRemaining > 0;
+        secondPass = hasOverlap && !firstPass && secondPassRemaining > 0;
 
-        pendingMove.refillPower(stack);
-        pendingMove.resetWarnings();
+        buildable.refillPower(stack);
+        buildable.resetWarnings();
 
         return true;
     }
@@ -196,25 +396,54 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
     @FSM.Event(State.NAMES.GET_TO_MOVE)
     protected boolean getToMove() {
         if (movesBudget == 0) return true;
-        if (pendingMove.moves.isEmpty()) return true;
+        if (moves.isEmpty()) return true;
 
-        Pair<Location, Location> move = pendingMove.moves.removeLast();
+        shuffledWithoutProgress = 0;
 
-        Location s = move.left();
-        Location d = move.right();
+        Move move = moves.removeFirst();
+
+        if (!movesTable.containsKey(move.pack)) { return true; }
+
+        Location s = move.src;
+        Location d = move.dest;
 
         if (firstPass) firstPassRemaining--;
+        if (secondPass) secondPassRemaining--;
 
-        if (world.isAirBlock(s.x, s.y, s.z)) { return true; }
+        if (!move.snapshotted() && world.isAirBlock(s.x, s.y, s.z)) {
+            movesTable.remove(move.pack);
+            movesDestTable.remove(move.destPack);
+            return true;
+        }
+
+        if (move.snapshotted() && move.spec.isAir()) {
+            movesTable.remove(move.pack);
+            movesDestTable.remove(move.destPack);
+            return true;
+        }
+
+        if (s.getWorld() == d.getWorld() && movesTable.containsKey(CoordinatePacker.pack(d.toVec()))) {
+            if (firstPass) {
+                // if the destination overlaps with source, delay this move
+                moves.addLast(move);
+                hasOverlap = true;
+                return true;
+            }
+
+            if (secondPass && isAttached(move)) {
+                moves.addLast(move);
+                return true;
+            }
+        }
 
         // torches, wires and the like go last, so that their support is already in place at the destination
-        if (firstPass && PendingMove.isAttached(world, s.x, s.y, s.z)) {
-            pendingMove.moves.addFirst(move);
+        if (firstPass && isAttached(move)) {
+            moves.addLast(move);
             return true;
         }
 
         // if either block is protected, ignore them completely and print a warning
-        if (!pendingMove.isEditable(world, s.x, s.y, s.z, false) || !pendingMove.isEditable(world, d.x, d.y, d.z, true)) {
+        if (!buildable.isEditable(world, s.x, s.y, s.z, false) || !buildable.isEditable(world, d.x, d.y, d.z, true)) {
             sendErrorToPlayer(
                 player,
                 "mm.info.error.could_not_move_protected_block.new",
@@ -223,13 +452,13 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
                 s.z,
                 source.getChatComponent()
             );
+            movesTable.remove(move.pack);
+            movesDestTable.remove(move.destPack);
             movesBudget--;
             return true;
         }
 
-        BlockSpec.fromBlock(source, world, s.x, s.y, s.z);
-
-        if (source.isAir()) { return true; }
+        BlockSpec source = move.snapshotted() ? move.spec : BlockSpec.fromBlock(this.source, world, s.x, s.y, s.z);
 
         if (source.getBlock().getBlockHardness(world, s.x, s.y, s.z) < 0) {
             sendErrorToPlayer(
@@ -240,6 +469,9 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
                 s.z,
                 source.getChatComponent()
             );
+            shuffledWithoutProgress = 0;
+            movesTable.remove(move.pack);
+            movesDestTable.remove(move.destPack);
             movesBudget--;
             return true;
         }
@@ -264,12 +496,14 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
                 d.z,
                 source.getChatComponent()
             );
+            movesTable.remove(move.pack);
+            movesDestTable.remove(move.destPack);
             movesBudget--;
             return true;
         }
 
         movesBudget--;
-        toMove.addFirst(move);
+        toMove.addLast(move);
         toMoveAmount++;
 
         return true;
@@ -277,7 +511,12 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
 
     @FSM.Transition(from = State.NAMES.GET_TO_MOVE, to = State.NAMES.MOVE_BLOCK)
     protected boolean timeToMove() {
-        if (movesBudget == 0 || pendingMove.moves.isEmpty() || (firstPass && firstPassRemaining == 0)) {
+        if (
+            movesBudget == 0 ||
+                moves.isEmpty() ||
+                (firstPass && firstPassRemaining == 0) ||
+                (secondPass && secondPassRemaining == 0)
+        ) {
             movesBudget = 0;
             return true;
         }
@@ -285,20 +524,20 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
     }
 
     @FSM.Event(State.NAMES.MOVE_BLOCK)
-    protected boolean moveBlock() {
+    protected boolean processMoveBlock() {
         if (toMove.isEmpty()) return true;
         if (moveOperation == toMoveAmount) return false;
 
         moveOperation++;
 
-        Pair<Location, Location> move = toMove.removeLast();
+        Move move = toMove.removeFirst();
 
-        Location s = move.left();
-        Location d = move.right();
+        if (!movesTable.containsKey(move.pack)) return true;
 
-        BlockSpec.fromBlock(source, world, s.x, s.y, s.z);
+        Location s = move.src;
+        Location d = move.dest;
 
-        if (source.isAir()) { return true; }
+        BlockSpec source = move.snapshotted() ? move.spec : BlockSpec.fromBlock(this.source, world, s.x, s.y, s.z);
 
         BlockSpec.fromBlock(target, world, d.x, d.y, d.z);
 
@@ -307,35 +546,41 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
         proxiedWorld.airZ = d.z;
 
         // if we can't move the source block then skip it for now
-        if (!PendingMove.canStayAt(proxiedWorld, s, d, source.getBlock()) || !PendingMove.hasMultipartSupport(proxiedWorld, s, d)) {
-            toMove.addFirst(move);
+        if (!canStayAt(proxiedWorld, s, d, source.getBlock(), source.getBlockMeta(), move) || !hasMultipartSupport(proxiedWorld, s, d, move)) {
+            toMove.addLast(move);
+            shuffledWithoutProgress++;
             return true;
         }
 
         // consume eu first before doing anything
-        if (!target.getBlock().isAir(world, d.x, d.y, d.z) && !pendingMove.tryConsumePower(stack, world, d.x, d.y, d.z, target)) {
+        if (!target.getBlock().isAir(world, d.x, d.y, d.z) && !buildable.tryConsumePower(stack, world, d.x, d.y, d.z, target)) {
             sendErrorToPlayer(player, "mm.info.error.out_of_eu");
-            toMove.addLast(move);
+            toMove.addFirst(move);
             moveOperation = toMoveAmount;
             return false;
         }
 
-        if (!pendingMove.tryConsumePower(stack, world, s.x, s.y, s.z, source)) {
+        if (!buildable.tryConsumePower(stack, world, s.x, s.y, s.z, source)) {
             sendErrorToPlayer(player, "mm.info.error.out_of_eu");
-            toMove.addLast(move);
+            toMove.addFirst(move);
             moveOperation = toMoveAmount;
             return false;
         }
 
         // remove the existing block if needed
         if (!target.getBlock().isAir(world, d.x, d.y, d.z)) {
-            pendingMove.removeBlock(world, d.x, d.y, d.z, target);
+            // we're hot swapping block here, notify the neighbors after the new block is placed
+            try {
+                interceptedWorldD.setBlock(d.x, d.y, d.z, Blocks.air, 0, 2);
+            } finally {
+                for (EntityItem item : BlockCaptureDrops.stopCapturingDropEntities(d.getWorld())) {
+                    storeDroppedItem(item);
+                }
+            }
         }
 
-        int[] otherHalf = PendingMove.getOtherHalf(world, s.x, s.y, s.z);
-
         // try to move the source block into the (now empty) target block
-        boolean moved = PendingMove.moveBlock(pendingMove, world, s, source, d, target);
+        boolean moved = moveBlock(move, source);
 
         if (!moved) {
             sendErrorToPlayer(
@@ -346,26 +591,21 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
                 s.z,
                 source.getChatComponent()
             );
-        }
 
-        pendingMove.playSound(world, s.x, s.y, s.z, SoundResource.MOB_ENDERMEN_PORTAL);
-        pendingMove.playSound(world, d.x, d.y, d.z, SoundResource.MOB_ENDERMEN_PORTAL);
-
-        // one half breaks on the next block update without the other, so the other one follows right away
-        if (moved && otherHalf != null) {
-            int ox = s.x + otherHalf[0], oy = s.y + otherHalf[1], oz = s.z + otherHalf[2];
-
-            if (pendingMove.isInSourceRegion(ox, oy, oz) && world.getBlock(ox, oy, oz) == source.getBlock()) {
-                toMove.addLast(
-                    Pair.of(
-                        new Location(s.worldId, ox, oy, oz),
-                        new Location(d.worldId, d.x + otherHalf[0], d.y + otherHalf[1], d.z + otherHalf[2])
-                    )
-                );
-                toMoveAmount++;
+            try {
+                BlockCaptureDrops.captureDrops(d.getWorld());
+                interceptedWorldD.notifyBlocksOfNeighborChange(d.x, d.y, d.z, Blocks.air);
+            } finally {
+                for (EntityItem item : BlockCaptureDrops.stopCapturingDropEntities(d.getWorld())) {
+                    storeDroppedItem(item);
+                }
             }
         }
 
+        buildable.playSound(world, s.x, s.y, s.z, SoundResource.MOB_ENDERMEN_PORTAL);
+        buildable.playSound(world, d.x, d.y, d.z, SoundResource.MOB_ENDERMEN_PORTAL);
+
+        shuffledWithoutProgress = 0;
         movedAmount++;
 
         return true;
@@ -373,17 +613,30 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
 
     @FSM.Transition(from = State.NAMES.MOVE_BLOCK, to = State.NAMES.POST_MOVE)
     protected boolean blocksMoved() {
-        return toMove.isEmpty() || movesBudget != 0;
+        return toMove.isEmpty() || movesBudget != 0 || shuffledWithoutProgress == toMove.size();
     }
 
     @FSM.Event(State.NAMES.POST_MOVE)
     protected boolean postMove() {
         if (moveOperation == -1) return false;
 
+        if (getRemainingAmount() > 0 && shuffledWithoutProgress >= getRemainingAmount()) {
+            shuffledWithoutProgress = 0;
+            sendErrorToPlayer(
+                player,
+                "mm.info.error.could_not_move",
+                new ChatComponentNumber(getRemainingAmount())
+            );
+        }
+
+        if (firstPass && hasOverlap) {
+            secondPassRemaining = moves.size();
+        }
+
         moveOperation = -1;
 
-        pendingMove.actuallyGivePlayerStuff();
-        pendingMove.playSounds();
+        buildable.actuallyGivePlayerStuff();
+        buildable.playSounds();
 
         postMessage();
 
@@ -410,5 +663,613 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
     @FSM.Transition(from = State.NAMES.COMPLETE, to = State.NAMES.FINISH)
     protected boolean moveCompleted() {
         return finished;
+    }
+
+    protected boolean moveBlock(Move move, BlockSpec sourceSpec) {
+        Location s = move.src;
+        Location d = move.dest;
+
+        if (Mods.BloodMagic.isModLoaded()) {
+            if (!allowTelepose(s.getWorld(), d.getWorld(), s, sourceSpec, d, BlockSpec.air())) return false;
+        }
+
+        if (!move.snapshotted()) {
+            try {
+                BlockCaptureDrops.captureDrops(s.getWorld());
+                interceptedWorldS.setBlockToAir(s.x, s.y, s.z);
+            } finally {
+                for (EntityItem item : BlockCaptureDrops.stopCapturingDropEntities(s.getWorld())) {
+                    storeDroppedItem(item);
+                }
+            }
+        }
+
+        try {
+            BlockCaptureDrops.captureDrops(d.getWorld());
+
+            moveContext.move = move;
+            moveContext.fromSrc = false;
+            move.place(moveContext, interceptedWorldD);
+        } finally {
+            for (EntityItem item : BlockCaptureDrops.stopCapturingDropEntities(d.getWorld())) {
+                storeDroppedItem(item);
+            }
+        }
+
+        movesTable.remove(move.pack);
+        movesDestTable.remove(move.destPack);
+
+        return true;
+    }
+
+    protected void storeDroppedItem(EntityItem item) {
+        int x = (int) item.posX;
+        int y = (int) item.posY;
+        int z = (int) item.posZ;
+
+        ItemStack stack = item.getEntityItem();
+        long packedCoord = CoordinatePacker.pack(x, y, z);
+        Move move = movesTable.get(packedCoord);
+
+        if (move != null && !move.snapshotted()) {
+            ItemId itemId = ItemId.create(stack);
+            if (move.items == null) move.items = new Object2LongOpenHashMap<>();
+            move.items.merge(itemId, stack.stackSize, Long::sum);
+        } else {
+            buildable.givePlayerItems(stack);
+        }
+    }
+
+    public static boolean isTwoHigh(Block block) {
+        return block instanceof BlockDoor || block instanceof BlockDoublePlant;
+    }
+
+    /** Whether the source block can be at the destination. */
+    protected static boolean canStayAt(World world, Location s, Location d, Block block, int meta, Move move) {
+        // an upper half only fits on its lower half, which canPlaceBlockAt never accepts
+        if (isTwoHigh(block)) {
+            if ((meta & 8) != 0) return world.getBlock(d.x, d.y - 1, d.z) == block;
+        }
+
+        return block.canPlaceBlockAt(world, d.x, d.y, d.z);
+    }
+
+    /** Wires and gates drop themselves on the next block update when the block they sit on is missing. */
+    protected static boolean hasMultipartSupport(World world, Location s, Location d, Move move) {
+        if (!Mods.ForgeMultipart.isModLoaded()) return true;
+
+        if (move.snapshotted()) {
+            if (move.state instanceof FMPBlock fmp) {
+                return MultipartAnalysisResult.hasSupportAt(fmp.parts(), world, d.x, d.y, d.z);
+            } else {
+                return true;
+            }
+        } else {
+            return MultipartAnalysisResult.hasSupportAt(world.getTileEntity(s.x, s.y, s.z), world, d.x, d.y, d.z);
+        }
+    }
+
+    /**
+     * Whether a block needs another block to stay in place. The blocks it's attached to are removed without telling
+     * it, so it has to be moved after them.
+     */
+    protected static boolean isAttached(Move move) {
+        World world = move.src.getWorld();
+        int x = move.src.x;
+        int y = move.src.y;
+        int z = move.src.z;
+
+        Block block = move.snapshotted() ? move.pending.getBlock() : world.getBlock(x, y, z);
+
+        if (Mods.ForgeMultipart.isModLoaded()) {
+            // only wires, gates and such are attached, microblocks are what they sit on
+            if (move.snapshotted()) {
+                if (move.state instanceof FMPBlock fmp) { return MultipartAnalysisResult.hasAttachedParts(fmp.parts()); }
+            } else {
+                TileEntity te = world.getTileEntity(x, y, z);
+                if (MultipartAnalysisResult.isMultipart(te)) return MultipartAnalysisResult.hasAttachedParts(te);
+            }
+        }
+
+        Material material = block.getMaterial();
+
+        if (!material.isSolid() && !material.isLiquid() && material != Material.air) return true;
+
+        return block instanceof BlockDoor || block instanceof BlockSign ||
+            block instanceof BlockTrapDoor ||
+            block instanceof BlockBasePressurePlate ||
+            block instanceof BlockBed;
+    }
+
+    /** Where the other half of a door, tall plant or bed is from the given half, or null if there's none. */
+    protected Move getOtherHalf(Move move) {
+        World world = move.src.getWorld();
+        int x = move.src.x;
+        int y = move.src.y;
+        int z = move.src.z;
+
+        Block block = move.snapshotted() ? move.spec.getBlock() : world.getBlock(x, y, z);
+        int meta = move.snapshotted() ? move.spec.getBlockMeta() : world.getBlockMetadata(x, y, z);
+
+        int[] offset;
+
+        if (isTwoHigh(block)) {
+            offset = new int[] {
+                0, (meta & 8) != 0 ? -1 : 1, 0
+            };
+        } else if (block instanceof BlockBed) {
+            int[] toHead = BlockBed.field_149981_a[BlockDirectional.getDirection(meta)];
+            int sign = BlockBed.isBlockHeadOfBed(meta) ? -1 : 1;
+
+            offset = new int[] {
+                sign * toHead[0], 0, sign * toHead[1]
+            };
+        } else {
+            return null;
+        }
+
+        Block otherHalfBlock;
+
+        long otherHalfPackedCoord = CoordinatePacker.pack(x + offset[0], y + offset[1], z + offset[2]);
+        Move otherHalfMove = movesTable.get(otherHalfPackedCoord);
+
+        if (otherHalfMove == null) return null; // don't bother
+
+        if (otherHalfMove.snapshotted()) {
+            otherHalfBlock = otherHalfMove.spec.getBlock();
+        } else {
+            otherHalfBlock = world.getBlock(x + offset[0], y + offset[1], z + offset[2]);
+        }
+
+        return otherHalfBlock == block ? otherHalfMove : null;
+    }
+
+    @Optional(Mods.Names.BLOOD_MAGIC)
+    protected static boolean allowTelepose(World worldI, World worldF, Location s, BlockSpec spec1, Location d, BlockSpec spec2) {
+        TeleposeEvent evt = new TeleposeEvent(
+            worldI,
+            s.x,
+            s.y,
+            s.z,
+            spec1.getBlock(),
+            spec2.getBlockMeta(),
+            worldF,
+            d.x,
+            d.y,
+            d.z,
+            spec2.getBlock(),
+            spec2.getBlockMeta()
+        );
+        return !MinecraftForge.EVENT_BUS.post(evt);
+    }
+
+    public static class Move {
+
+        public final Location src;
+        public final Location dest;
+        public final long pack;
+        public final long destPack;
+
+        public Object2LongOpenHashMap<ItemId> items;
+        public Object2LongOpenHashMap<FluidId> fluids;
+
+        public BlockMover<Object> mover;
+        public Object state;
+        public BlockSpec spec;
+        public PendingBlock pending;
+
+        public Move(Location src, Location dest) {
+            this.src = src;
+            this.dest = dest;
+            this.pack = CoordinatePacker.pack(src.toVec());
+            this.destPack = CoordinatePacker.pack(dest.toVec());
+        }
+
+        public boolean snapshotted() {
+            return mover != null && state != null && pending != null;
+        }
+
+        public void snapshot(MoveApplyContext ctx) {
+            if (mover != null && state != null && pending != null) return;
+
+            mover = (BlockMover<Object>) BlockMovers.getBlockMover(src.getWorld(), src.x, src.y, src.z);
+            state = mover.snapshot(ctx, src.getWorld(), src.x, src.y, src.z);
+
+            spec = BlockSpec.fromBlock(new BlockSpec(), src.getWorld(), src.x, src.y, src.z);
+            pending = spec.instantiate(dest.getWorld(), dest.x, dest.y, dest.z);
+        }
+
+        public void place(MoveApplyContext ctx, World world) {
+            if (mover == null || state == null || pending == null) return;
+
+            mover.place(ctx, world, dest.x, dest.y, dest.z, state);
+            pending.apply(ctx, world);
+        }
+    }
+
+    public static class FSMMoveApplyContext implements MoveApplyContext {
+
+        public FSMMove fsmMove;
+        public Map<Long, Move> movesTable;
+        public AbstractBuildable buildable;
+        public Move move;
+        public boolean fromSrc;
+
+        public FSMMoveApplyContext(FSMMove fsmMove, Map<Long, Move> movesTable, AbstractBuildable buildable, Move move) {
+            this.fsmMove = fsmMove;
+            this.movesTable = movesTable;
+            this.buildable = buildable;
+            this.move = move;
+        }
+
+        @Override
+        public World getWorld() {
+            return fromSrc ? move.src.getWorld() : move.dest.getWorld();
+        }
+
+        @Override
+        public int getX() {
+            return fromSrc ? move.src.x : move.dest.x;
+        }
+
+        @Override
+        public int getY() {
+            return fromSrc ? move.src.y : move.dest.y;
+        }
+
+        @Override
+        public int getZ() {
+            return fromSrc ? move.src.z : move.dest.z;
+        }
+
+        @Override
+        public TileEntity getTileEntity() {
+            return getWorld().getTileEntity(getX(), getY(), getZ());
+        }
+
+        @Override
+        public EntityPlayer getRealPlayer() {
+            return buildable.player;
+        }
+
+        @Override
+        public MMConfig getConfig() {
+            return fsmMove.state.config;
+        }
+
+        @Override
+        public boolean tryApplyAction(double complexity) {
+            return false;
+        }
+
+        @Override
+        public void warn(IChatComponent message) {
+            if (move == null) return;
+            if (move.spec != null) {
+                IChatComponent blockNameComponent = move.spec.getChatComponent();
+                sendWarningToPlayer(
+                    getRealPlayer(),
+                    "mm.info.warning.with_block",
+                    getX(),
+                    getY(),
+                    getZ(),
+                    blockNameComponent,
+                    message
+                );
+            } else {
+                sendWarningToPlayer(
+                    getRealPlayer(),
+                    "mm.info.warning.with_block",
+                    getX(),
+                    getY(),
+                    getZ(),
+                    message
+                );
+            }
+        }
+
+        @Override
+        public void error(IChatComponent message) {
+            if (move == null) return;
+            if (move.spec != null) {
+                IChatComponent blockNameComponent = move.spec.getChatComponent();
+                sendErrorToPlayer(
+                    getRealPlayer(),
+                    "mm.info.error.with_block",
+                    getX(),
+                    getY(),
+                    getZ(),
+                    blockNameComponent,
+                    message
+                );
+            } else {
+                sendErrorToPlayer(
+                    getRealPlayer(),
+                    "mm.info.error.with_block",
+                    getX(),
+                    getY(),
+                    getZ(),
+                    message
+                );
+            }
+        }
+
+        @Override
+        public BooleanObjectImmutablePair<List<BigItemStack>> tryConsumeItems(List<BigItemStack> items, int flags) {
+            return buildable.tryConsumeItems(items, flags);
+        }
+
+        @Override
+        public void givePlayerItems(List<BigItemStack> items) {
+            buildable.givePlayerItems(items);
+        }
+
+        @Override
+        public void givePlayerFluids(List<BigFluidStack> fluids) {
+            buildable.givePlayerFluids(fluids);
+        }
+
+        @Override
+        public Map<Object, Object> getMoverState() {
+            return fsmMove.getMoverState();
+        }
+
+        @Override
+        public boolean isInSourceRegion(int x, int y, int z) {
+            return fsmMove.isInSourceRegion(x, y, z);
+        }
+
+        @Override
+        public boolean isPendingForMove(int x, int y, int z) {
+            long packedCoord = CoordinatePacker.pack(x, y, z);
+            return movesTable.containsKey(packedCoord);
+        }
+    }
+
+    protected class InterceptedWorld extends World {
+
+        protected final World world;
+        protected BlockSpec pooledSpec = new BlockSpec();
+        protected AbstractBuildable worldBuildable = new AbstractBuildable(player, state, tier);
+
+        public InterceptedWorld(World world) {
+            super(new ISaveHandler() {
+
+                @Override
+                public void saveWorldInfoWithPlayer(WorldInfo worldInfo, NBTTagCompound nbtTagCompound) {}
+
+                @Override
+                public void saveWorldInfo(WorldInfo worldInfo) {}
+
+                @Override
+                public WorldInfo loadWorldInfo() {
+                    return null;
+                }
+
+                @Override
+                public IPlayerFileData getSaveHandler() {
+                    return null;
+                }
+
+                @Override
+                public File getMapFileFromName(String mapName) {
+                    return null;
+                }
+
+                @Override
+                public IChunkLoader getChunkLoader(WorldProvider worldProvider) {
+                    return null;
+                }
+
+                @Override
+                public void flush() {}
+
+                @Override
+                public void checkSessionLock() {}
+
+                @Override
+                public String getWorldDirectoryName() {
+                    return null;
+                }
+
+                @Override
+                public File getWorldDirectory() {
+                    return null;
+                }
+            }, "DUMMY_DIMENSION", world.provider, new WorldSettings(new WorldInfo(new NBTTagCompound())), new Profiler());
+
+            this.rand = new XSTR();
+            this.world = world;
+            this.chunkProvider = world.getChunkProvider();
+        }
+
+        @Override
+        protected IChunkProvider createChunkProvider() {
+            return null;
+        }
+
+        /**
+         * Intercept setBlock call to {@link }AbstractBuildable.removeBlock} first
+         * to snapshot blocks that lost their support
+         **/
+        @Override
+        public boolean setBlock(int x, int y, int z, Block block, int meta, int flags) {
+            Move move = null;
+
+            long packedCoord = CoordinatePacker.pack(x, y, z);
+
+            if (world == state.config.coordA.getWorld()) {
+                move = movesTable.get(packedCoord);
+            }
+
+            boolean isMoveSnapshotted = move != null && move.snapshotted();
+
+            if (move != null && !move.snapshotted()) {
+                moveContext.move = move;
+                moveContext.fromSrc = true;
+                move.snapshot(moveContext);
+            }
+
+            BlockSpec.fromBlock(pooledSpec, world, x, y, z);
+            worldBuildable.removeBlock(world, x, y, z, pooledSpec, false);
+
+            if (move != null && !isMoveSnapshotted) {
+                for (Object2LongMap.Entry<ItemId> item : worldBuildable.pendingItems.object2LongEntrySet()) {
+                    if (move.items == null) move.items = new Object2LongOpenHashMap<>();
+                    move.items.merge(item.getKey(), item.getLongValue(), Long::sum);
+                }
+                for (Object2LongMap.Entry<FluidId> fluid : worldBuildable.pendingFluids.object2LongEntrySet()) {
+                    if (move.fluids == null) move.fluids = new Object2LongOpenHashMap<>();
+                    move.fluids.merge(fluid.getKey(), fluid.getLongValue(), Long::sum);
+                }
+            } else {
+                for (Object2LongMap.Entry<ItemId> item : worldBuildable.pendingItems.object2LongEntrySet()) {
+                    buildable.pendingItems.merge(item.getKey(), item.getLongValue(), Long::sum);
+                }
+                for (Object2LongMap.Entry<FluidId> fluid : worldBuildable.pendingFluids.object2LongEntrySet()) {
+                    buildable.pendingFluids.merge(fluid.getKey(), fluid.getLongValue(), Long::sum);
+                }
+            }
+
+            worldBuildable.pendingItems.clear();
+            worldBuildable.pendingFluids.clear();
+
+            if (block != null && block != Blocks.air) {
+                boolean success = world.setBlock(x, y, z, block, meta, flags & ~1);
+                if (!success) {
+                    // Keep capturing block drops
+                    BlockCaptureDrops.captureDrops(world);
+                    return false;
+                }
+            }
+
+            // Remove the other-half
+            Move otherHalfMove = move != null ? getOtherHalf(move) : null;
+            if (otherHalfMove != null && !otherHalfMove.snapshotted()) {
+                this.setBlockToAir(otherHalfMove.src.x, otherHalfMove.src.y, otherHalfMove.src.z);
+            }
+
+            if (movesDestTable.containsKey(packedCoord)) {
+                long moveCoord = movesDestTable.remove(packedCoord);
+                Move destMove = movesTable.remove(moveCoord);
+
+                Move otherHalfDestMove = destMove != null ? getOtherHalf(destMove) : null;
+
+                if (otherHalfDestMove != null && otherHalfDestMove.snapshotted() && otherHalfDestMove.spec.getBlock() == block) {
+                    toMove.addFirst(otherHalfDestMove);
+                    toMoveAmount++;
+                    processMoveBlock();
+                }
+
+                movesDestTable.put(packedCoord, moveCoord);
+                if (destMove != null) movesTable.put(moveCoord, destMove);
+            }
+
+            if ((flags & 1) != 0) {
+                BlockCaptureDrops.captureDrops(world);
+                this.notifyBlocksOfNeighborChange(x, y, z, block);
+                for (EntityItem item : BlockCaptureDrops.stopCapturingDropEntities(world)) {
+                    storeDroppedItem(item);
+                }
+            }
+
+            // Keep capturing block drops
+            BlockCaptureDrops.captureDrops(world);
+
+            return true;
+        }
+
+        @Override
+        public void notifyBlockOfNeighborChange(int x, int y, int z, Block block) {
+            if (world != state.config.coordA.getWorld()) {
+                super.notifyBlockOfNeighborChange(x, y, z, block);
+                return;
+            }
+
+            long packedCoord = CoordinatePacker.pack(x, y, z);
+            Move move = movesTable.get(packedCoord);
+
+            boolean hasMultipartSupport = move == null || move.snapshotted() || hasMultipartSupport(this, move.src, move.src, move);
+
+            // if this fmp block is missing support, snapshot it then remove it to avoid external disturbance
+            if (!hasMultipartSupport) {
+                this.setBlockToAir(x, y, z);
+            } else {
+                super.notifyBlockOfNeighborChange(x, y, z, block);
+            }
+        }
+
+        @Override
+        public float getSunBrightnessFactor(float p_72967_1_) {
+            return world.getSunBrightnessFactor(p_72967_1_);
+        }
+
+        @Override
+        public BiomeGenBase getBiomeGenForCoords(int aX, int aZ) {
+            return world.getBiomeGenForCoords(aX, aZ);
+        }
+
+        @Override
+        public int getFullBlockLightValue(int aX, int aY, int aZ) {
+            return world.getFullBlockLightValue(aX, aY, aZ);
+        }
+
+        @Override
+        public Block getBlock(int aX, int aY, int aZ) {
+            return world.getBlock(aX, aY, aZ);
+        }
+
+        @Override
+        public int getBlockMetadata(int aX, int aY, int aZ) {
+            return world.getBlockMetadata(aX, aY, aZ);
+        }
+
+        @Override
+        public TileEntity getTileEntity(int aX, int aY, int aZ) {
+            return world.getTileEntity(aX, aY, aZ);
+        }
+
+        @Override
+        public boolean canBlockSeeTheSky(int aX, int aY, int aZ) {
+            return world.canBlockSeeTheSky(aX, aY, aZ);
+        }
+
+        @Override
+        protected int func_152379_p() {
+            return 0;
+        }
+
+        @Override
+        public Entity getEntityByID(int p_73045_1_) {
+            return null;
+        }
+    }
+
+    /**
+     * An extended version of ProxiedWorld where it would also return air block
+     * if the target block is the destionation of a pending move
+     */
+    protected class ProxiedMoveWorld extends ProxiedWorld {
+
+        public ProxiedMoveWorld(World world) {
+            super(world);
+        }
+
+        @Override
+        public Block getBlock(int aX, int aY, int aZ) {
+            if (movesDestTable.containsKey(CoordinatePacker.pack(aX, aY, aZ))) return Blocks.air;
+            return super.getBlock(aX, aY, aZ);
+        }
+
+        @Override
+        public int getBlockMetadata(int aX, int aY, int aZ) {
+            if (movesDestTable.containsKey(CoordinatePacker.pack(aX, aY, aZ))) return 0;
+            return super.getBlockMetadata(aX, aY, aZ);
+        }
+
+        @Override
+        public TileEntity getTileEntity(int aX, int aY, int aZ) {
+            return super.getTileEntity(aX, aY, aZ);
+        }
     }
 }
