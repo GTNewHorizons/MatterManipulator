@@ -388,12 +388,16 @@ public class FSMBuild extends FSM<FSMBuild.State, FSMBuild> {
         // if the existing block is the same as the one we're trying to place, just apply its tile data
         if (PendingBlock.areEquivalent(existing, block)) {
             if (supportsConfiguring()) {
+                boolean alwaysDoSomething = block.inventory != null || !block.getIntegrations().isEmpty();
+
                 applyContext.pendingBlock = block;
-                block.apply(applyContext, world);
+                boolean didSomething = block.apply(applyContext, world);
                 rememberP2POutputs(block);
 
-                buildable.playSound(world, x, y, z, SoundResource.MOB_ENDERMEN_PORTAL);
-                placeBudget--;
+                if (didSomething || alwaysDoSomething) {
+                    buildable.playSound(world, x, y, z, SoundResource.MOB_ENDERMEN_PORTAL);
+                    placeBudget--;
+                }
             }
 
             wirelessLinkFixer.tryApply(world, x, y, z);
