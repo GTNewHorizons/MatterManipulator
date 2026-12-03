@@ -380,6 +380,7 @@ public class MMState {
      *
      * @Deprecated See {@link FSMAnalyzer}
      */
+    @Deprecated
     public List<PendingBlock> getPendingBlocks(ManipulatorTier tier, World world) {
         return getPendingBlocks(tier, world, null);
     }
@@ -424,6 +425,7 @@ public class MMState {
     /**
      * @Deprecated see {@link FSMAnalysisAnalyzer}
      */
+    @Deprecated
     private List<PendingBlock> getAnalysis(World world, DistanceFilter filter) {
         Location coordA = config.coordA;
         Location coordB = config.coordB;
@@ -537,6 +539,7 @@ public class MMState {
     /**
      * @Deprecated see {@link FSMSmartCopyApplyAnalyzer}
      */
+    @Deprecated
     private void applySmartCopySubstitutions(World world, List<PendingBlock> blocks, Location coordA) {
         if (GregTech.isModLoaded() && config.replaceCribsWithProxies && hasCap(ItemMatterManipulator.ALLOW_SMART_COPY)) {
             applySmartCopyCribs(world, blocks, coordA);
@@ -555,6 +558,7 @@ public class MMState {
      * @Deprecated see
      *             {@link FSMSmartCopyApplyAnalyzer#applySmartCopyCrib(World, PendingBlock, Location, BlockSpec)}
      */
+    @Deprecated
     @Optional(Names.GREG_TECH_NH)
     private void applySmartCopyCribs(World world, List<PendingBlock> blocks, Location coordA) {
         ItemStack proxyStack = ItemList.Hatch_CraftingInput_Bus_Slave.get(1L);
@@ -610,6 +614,7 @@ public class MMState {
      * @Deprecated see
      *             {@link FSMSmartCopyApplyAnalyzer#applySmartCopyP2P(World, PendingBlock, Location, AEPartData[])}
      */
+    @Deprecated
     @Optional(Names.APPLIED_ENERGISTICS2)
     private void applySmartCopyP2P(World world, List<PendingBlock> blocks, Location coordA) {
         ItemStack p2pIfaceStack = AEApi.instance().definitions().parts().p2PTunnelMEInterface().maybeStack(1).orNull();
@@ -674,6 +679,7 @@ public class MMState {
     /**
      * @Deprecated see {@link FSMSmartCopyApplyAnalyzer#applyP2PInterfaceCopyMode(AEPartData[])}
      */
+    @Deprecated
     @Optional(Names.APPLIED_ENERGISTICS2)
     private void applyP2PInterfaceCopyMode(List<PendingBlock> blocks) {
         if (config.p2pInterfaceCopyMode != P2PInterfaceCopyMode.LINK_TO_ORIGINAL) return;
@@ -691,6 +697,7 @@ public class MMState {
      * @Deprecated see
      *             {@link FSMSmartCopyPostAnalyzer#postP2pInputNewFrequency(AEPartData[], LongOpenHashSet, Location, Vector3i)}
      */
+    @Deprecated
     @Optional(Names.APPLIED_ENERGISTICS2)
     private void giveCopiedP2PInputsNewFrequencies(List<PendingBlock> copy, Location dest, Vector3i arrayOffset) {
         if (config.p2pInterfaceCopyMode != P2PInterfaceCopyMode.COPY_PATTERNS) return;
@@ -765,6 +772,7 @@ public class MMState {
     /**
      * @Deprecated see {@link FSMExchangeAnalyzer}
      */
+    @Deprecated
     private List<PendingBlock> getExchangeBlocks(ManipulatorTier tier, World world, DistanceFilter filter) {
         Location coordA = config.coordA;
         Location coordB = config.coordB;
@@ -849,6 +857,7 @@ public class MMState {
     /**
      * @Deprecated see {@link FSMCableAnalyzer}
      */
+    @Deprecated
     private List<PendingBlock> getCableBlocks(World world) {
         Location coordA = config.coordA;
         Location coordB = config.coordB;
@@ -950,6 +959,7 @@ public class MMState {
     /**
      * @Deprecated see {@link FSMCableAnalyzer#getOCCable(Vector3i, World, ImmutableBlockSpec)}
      */
+    @Deprecated
     private void getOCCables(
         Set<Vector3i> voxels,
         List<PendingBlock> out,
@@ -967,6 +977,7 @@ public class MMState {
     /**
      * @Deprecated see {@link FSMCableAnalyzer#getGTCable(Vector3i, byte, byte, World, ImmutableBlockSpec)}
      */
+    @Deprecated
     @Optional(Names.GREG_TECH_NH)
     private void getGTCables(List<Vector3i> path, List<PendingBlock> out, Block block, World world, ImmutableBlockSpec cable) {
         if (block instanceof BlockMachines) {
@@ -1094,6 +1105,7 @@ public class MMState {
     /**
      * @Deprecated see {@link FSMCableAnalyzer#getAECable(Vector3i, World, ImmutableBlockSpec)}
      */
+    @Deprecated
     @Optional(Names.APPLIED_ENERGISTICS2)
     private void getAECables(Set<Vector3i> voxels, List<PendingBlock> out, Block block, World world, ImmutableBlockSpec cableSpec) {
         if (cableSpec.getItem() instanceof IPartItem partItem) {
@@ -1141,6 +1153,7 @@ public class MMState {
     /**
      * @Deprecated see {@link FSMGeomAnalyzer}
      */
+    @Deprecated
     private List<PendingBlock> getGeomPendingBlocks(World world, DistanceFilter filter) {
         Location coordA = config.coordA;
         Location coordB = config.coordB;
@@ -1193,6 +1206,7 @@ public class MMState {
     /**
      * @Deprecated see {@link com.recursive_pineapple.matter_manipulator.common.utils.voxels.LineIterator}
      */
+    @Deprecated
     private static List<Vector3i> getLineVoxels(int x1, int y1, int z1, int x2, int y2, int z2) {
         List<Vector3i> voxels = new ArrayList<>();
 
@@ -1272,6 +1286,7 @@ public class MMState {
     /**
      * @Deprecated see {@link com.recursive_pineapple.matter_manipulator.common.utils.voxels.LineIterator}
      */
+    @Deprecated
     private void iterateLine(ArrayList<PendingBlock> pending, int x1, int y1, int z1, int x2, int y2, int z2) {
         XSTR rng = new XSTR(config.hashCode());
 
@@ -1283,6 +1298,7 @@ public class MMState {
     /**
      * @Deprecated see {@link com.recursive_pineapple.matter_manipulator.common.utils.voxels.CubeIterator}
      */
+    @Deprecated
     private void iterateCube(
         ArrayList<PendingBlock> pending,
         int minX,
@@ -1358,6 +1374,7 @@ public class MMState {
     /**
      * @Deprecated see {@link com.recursive_pineapple.matter_manipulator.common.utils.voxels.SphereIterator}
      */
+    @Deprecated
     private void iterateSphere(
         ArrayList<PendingBlock> pending,
         int minX,
@@ -1462,6 +1479,7 @@ public class MMState {
     /**
      * @Deprecated see {@link com.recursive_pineapple.matter_manipulator.common.utils.voxels.CylinderIterator}
      */
+    @Deprecated
     private void iterateCylinder(
         ArrayList<PendingBlock> pending,
         Vector3i coordA,

@@ -1164,6 +1164,7 @@ public class ItemMatterManipulator extends Item implements ISpecialElectricItem,
      * Entries are added when the player starts holding shift+right click.
      * Entries are removed once the player stops holding shift+right click.
      */
+    @Deprecated
     static final Map<EntityPlayer, IBuildable> PENDING_BUILDS = new MapMaker().weakKeys()
         .makeMap();
 
@@ -1180,6 +1181,7 @@ public class ItemMatterManipulator extends Item implements ISpecialElectricItem,
         return Integer.MAX_VALUE;
     }
 
+    @Deprecated
     private static void stopBuildable(EntityPlayer player) {
         if (!player.worldObj.isRemote) {
             IBuildable buildable = PENDING_BUILDS.remove(player);
@@ -1357,6 +1359,7 @@ public class ItemMatterManipulator extends Item implements ISpecialElectricItem,
         }
     }
 
+    @Deprecated
     private void onUsingTickDirect(ItemStack stack, EntityPlayer player, int count) {
         // Cleanup scheduler method's data
         if (!SCHEDULED_BUILDS.isEmpty() || !SCHEDULED_MOVES.isEmpty()) {

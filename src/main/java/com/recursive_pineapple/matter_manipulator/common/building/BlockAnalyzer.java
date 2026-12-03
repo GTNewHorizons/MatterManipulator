@@ -43,6 +43,7 @@ public class BlockAnalyzer {
      *
      * @Deprecated See {@link FSMRegionAnalyzer}
      */
+    @Deprecated
     public static RegionAnalysis analyzeRegion(World world, Location a, Location b, boolean checkTiles) {
         return analyzeRegion(world, a, b, checkTiles, null, null, null);
     }
