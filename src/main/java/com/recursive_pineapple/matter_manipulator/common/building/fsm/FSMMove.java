@@ -1235,6 +1235,11 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
         }
 
         @Override
+        public boolean spawnEntityInWorld(Entity entity) {
+            return world.spawnEntityInWorld(entity);
+        }
+
+        @Override
         protected int func_152379_p() {
             return 0;
         }
