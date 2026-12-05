@@ -1261,6 +1261,11 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
         }
 
         @Override
+        public void setTileEntity(int x, int y, int z, TileEntity tileEntityIn) {
+            world.setTileEntity(x, y, z, tileEntityIn);
+        }
+
+        @Override
         protected int func_152379_p() {
             return 0;
         }
