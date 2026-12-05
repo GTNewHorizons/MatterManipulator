@@ -731,7 +731,25 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
             if ((meta & 8) != 0) return world.getBlock(d.x, d.y - 1, d.z) == block;
         }
 
+        if (block instanceof BlockSign && !canPlaceSignAt(block, meta, world, d.x, d.y, d.z)) return false;
+
         return block.canPlaceBlockAt(world, d.x, d.y, d.z);
+    }
+
+    protected static boolean canPlaceSignAt(Block block, int meta, World world, int x, int y, int z) {
+        if (block == Blocks.standing_sign) {
+            if (world.getBlock(x, y - 1, z).getMaterial().isSolid()) { return true; }
+        } else {
+            if (meta == 2 && world.getBlock(x, y, z + 1).getMaterial().isSolid()) { return true; }
+
+            if (meta == 3 && world.getBlock(x, y, z - 1).getMaterial().isSolid()) { return true; }
+
+            if (meta == 4 && world.getBlock(x + 1, y, z).getMaterial().isSolid()) { return true; }
+
+            if (meta == 5 && world.getBlock(x - 1, y, z).getMaterial().isSolid()) { return true; }
+        }
+
+        return false;
     }
 
     /** Wires and gates drop themselves on the next block update when the block they sit on is missing. */
