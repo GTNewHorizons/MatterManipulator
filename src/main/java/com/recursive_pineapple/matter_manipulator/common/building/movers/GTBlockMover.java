@@ -33,11 +33,14 @@ public class GTBlockMover implements BlockMover<GTBlock> {
 
         Block block = world.getBlock(x, y, z);
         int meta = world.getBlockMetadata(x, y, z);
-        IGregTechTileEntity te = (IGregTechTileEntity) world.getTileEntity(x, y, z);
+
+        TileEntity te = world.getTileEntity(x, y, z);
+        IGregTechTileEntity igte = (IGregTechTileEntity) te;
+
         NBTTagCompound tag = new NBTTagCompound();
         te.writeToNBT(tag);
 
-        GTBlock gtBlock = new GTBlock(block, meta, te, te.getMetaTileEntity(), tag);
+        GTBlock gtBlock = new GTBlock(block, meta, igte, igte.getMetaTileEntity(), tag);
 
         if (!proxies.isEmpty() && ctx != null) {
             ctx.getMoverState().put(gtBlock, proxies);
@@ -123,9 +126,10 @@ public class GTBlockMover implements BlockMover<GTBlock> {
     private static void linkToSavedMaster(MTEHatchCraftingInputSlave proxy, GTBlock gtBlock) {
         IMetaTileEntity imte = gtBlock.mte();
         if (!(imte instanceof MTEHatchCraftingInputSlave slave)) return;
+        if (slave.getBaseMetaTileEntity() == null) return;
 
         MTEHatchCraftingInputME master = slave.getMaster();
-        if (master == null) return;
+        if (master == null || master.getBaseMetaTileEntity() == null) return;
 
         proxy.trySetMasterFromCoord(master.getTileEntity().xCoord, master.getTileEntity().yCoord, master.getTileEntity().zCoord);
     }
