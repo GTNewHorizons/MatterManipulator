@@ -195,7 +195,7 @@ public class BlockSpec implements ImmutableBlockSpec {
     @Override
     public int getBlockMeta() {
         // noinspection ConstantValue
-        return metadata;
+        return getItem() == null ? metadata : getItem().getMetadata(getItemMeta());
     }
 
     @Override
@@ -447,9 +447,8 @@ public class BlockSpec implements ImmutableBlockSpec {
 
         @Nullable
         Item item = MMUtils.getItemFromBlock(block, blockMeta);
-        boolean free = InteropConstants.isFree(block, blockMeta);
 
-        if (!free) {
+        if (!InteropConstants.isFree(block, blockMeta)) {
             if (item == null) return BlockSpec.air();
 
             if (block != Blocks.wall_sign && block != Blocks.standing_sign) {
@@ -459,7 +458,7 @@ public class BlockSpec implements ImmutableBlockSpec {
 
         int itemMeta = block.getDamageValue(world, x, y, z);
 
-        spec.metadata = blockMeta;
+        spec.metadata = item == null ? blockMeta : itemMeta;
         spec.item = Optional.ofNullable(item);
         spec.itemId = item == null ? Optional.empty() : Optional.of(ItemId.create(item, itemMeta, null));
 

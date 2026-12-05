@@ -29,6 +29,7 @@ import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.profiler.Profiler;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.IChatComponent;
+import net.minecraft.world.IWorldAccess;
 import net.minecraft.world.World;
 import net.minecraft.world.WorldProvider;
 import net.minecraft.world.WorldSettings;
@@ -545,8 +546,10 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
         proxiedWorld.airY = d.y;
         proxiedWorld.airZ = d.z;
 
+        int sourceMeta = move.snapshotted() ? move.metadata : proxiedWorld.getBlockMetadata(s.x, s.y, s.z);
+
         // if we can't move the source block then skip it for now
-        if (!canStayAt(proxiedWorld, s, d, source.getBlock(), source.getBlockMeta(), move) || !hasMultipartSupport(proxiedWorld, s, d, move)) {
+        if (!canStayAt(proxiedWorld, s, d, source.getBlock(), sourceMeta, move) || !hasMultipartSupport(proxiedWorld, s, d, move)) {
             toMove.addLast(move);
             shuffledWithoutProgress++;
             return true;
@@ -580,7 +583,7 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
         }
 
         // try to move the source block into the (now empty) target block
-        boolean moved = moveBlock(move, source);
+        boolean moved = moveBlock(move, source, sourceMeta);
 
         if (!moved) {
             sendErrorToPlayer(
@@ -665,12 +668,12 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
         return finished;
     }
 
-    protected boolean moveBlock(Move move, BlockSpec sourceSpec) {
+    protected boolean moveBlock(Move move, BlockSpec sourceSpec, int sourceMeta) {
         Location s = move.src;
         Location d = move.dest;
 
         if (Mods.BloodMagic.isModLoaded()) {
-            if (!allowTelepose(s.getWorld(), d.getWorld(), s, sourceSpec, d, BlockSpec.air())) return false;
+            if (!allowTelepose(s.getWorld(), d.getWorld(), s, source.getBlock(), sourceMeta, d, Blocks.air, 0)) return false;
         }
 
         if (!move.snapshotted()) {
@@ -807,7 +810,7 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
         int z = move.src.z;
 
         Block block = move.snapshotted() ? move.spec.getBlock() : world.getBlock(x, y, z);
-        int meta = move.snapshotted() ? move.spec.getBlockMeta() : world.getBlockMetadata(x, y, z);
+        int meta = move.snapshotted() ? move.metadata : world.getBlockMetadata(x, y, z);
 
         int[] offset;
 
@@ -843,20 +846,20 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
     }
 
     @Optional(Mods.Names.BLOOD_MAGIC)
-    protected static boolean allowTelepose(World worldI, World worldF, Location s, BlockSpec spec1, Location d, BlockSpec spec2) {
+    protected static boolean allowTelepose(World worldI, World worldF, Location s, Block block1, int meta1, Location d, Block block2, int meta2) {
         TeleposeEvent evt = new TeleposeEvent(
             worldI,
             s.x,
             s.y,
             s.z,
-            spec1.getBlock(),
-            spec2.getBlockMeta(),
+            block1,
+            meta1,
             worldF,
             d.x,
             d.y,
             d.z,
-            spec2.getBlock(),
-            spec2.getBlockMeta()
+            block2,
+            meta2
         );
         return !MinecraftForge.EVENT_BUS.post(evt);
     }
@@ -875,6 +878,7 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
         public Object state;
         public BlockSpec spec;
         public PendingBlock pending;
+        public int metadata;
 
         public Move(Location src, Location dest) {
             this.src = src;
@@ -890,6 +894,7 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
         public void snapshot(MoveApplyContext ctx) {
             if (mover != null && state != null && pending != null) return;
 
+            metadata = src.getWorld().getBlockMetadata(src.x, src.y, src.z);
             mover = (BlockMover<Object>) BlockMovers.getBlockMover(src.getWorld(), src.x, src.y, src.z);
             state = mover.snapshot(ctx, src.getWorld(), src.x, src.y, src.z);
 
@@ -1049,6 +1054,7 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
         protected final World world;
         protected BlockSpec pooledSpec = new BlockSpec();
         protected AbstractBuildable worldBuildable = new AbstractBuildable(player, state, tier);
+        protected FSMMoveApplyContext worldMoveContext = new FSMMoveApplyContext(FSMMove.this, movesTable, worldBuildable, null);
 
         public InterceptedWorld(World world) {
             super(new ISaveHandler() {
@@ -1126,9 +1132,9 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
             boolean isMoveSnapshotted = move != null && move.snapshotted();
 
             if (move != null && !move.snapshotted()) {
-                moveContext.move = move;
-                moveContext.fromSrc = true;
-                move.snapshot(moveContext);
+                worldMoveContext.move = move;
+                worldMoveContext.fromSrc = true;
+                move.snapshot(worldMoveContext);
             }
 
             BlockSpec.fromBlock(pooledSpec, world, x, y, z);
@@ -1272,7 +1278,22 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
 
         @Override
         public Entity getEntityByID(int p_73045_1_) {
-            return null;
+            return world.getEntityByID(p_73045_1_);
+        }
+
+        @Override
+        public void addWorldAccess(IWorldAccess p_72954_1_) {
+            world.addWorldAccess(p_72954_1_);
+        }
+
+        @Override
+        public void removeWorldAccess(IWorldAccess p_72848_1_) {
+            world.removeWorldAccess(p_72848_1_);
+        }
+
+        @Override
+        public void markBlockForUpdate(int p_147471_1_, int p_147471_2_, int p_147471_3_) {
+            world.markBlockForUpdate(p_147471_1_, p_147471_2_, p_147471_3_);
         }
     }
 
