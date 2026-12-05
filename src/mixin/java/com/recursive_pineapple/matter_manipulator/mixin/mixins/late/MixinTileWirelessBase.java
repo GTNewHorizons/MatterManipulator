@@ -9,7 +9,7 @@ import org.spongepowered.asm.mixin.Shadow;
 @Mixin(TileWirelessBase.class)
 public abstract class MixinTileWirelessBase implements TileWirelessBaseExt {
 
-    @Shadow
+    @Shadow(remap = false)
     private DimensionalCoord location;
 
     @Override
