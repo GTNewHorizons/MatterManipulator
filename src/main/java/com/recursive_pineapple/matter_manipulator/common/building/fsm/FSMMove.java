@@ -666,7 +666,7 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
         Location d = move.dest;
 
         if (Mods.BloodMagic.isModLoaded()) {
-            if (!allowTelepose(s.getWorld(), d.getWorld(), s, source.getBlock(), sourceMeta, d, Blocks.air, 0)) return false;
+            if (!allowTelepose(s.getWorld(), d.getWorld(), s, sourceSpec.getBlock(), sourceMeta, d, Blocks.air, 0)) return false;
         }
 
         if (!move.snapshotted()) {
