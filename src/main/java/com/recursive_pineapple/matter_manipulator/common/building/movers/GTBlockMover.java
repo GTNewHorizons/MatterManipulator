@@ -15,6 +15,8 @@ import gregtech.api.metatileentity.BaseMetaTileEntity;
 import gregtech.common.tileentities.machines.MTEHatchCraftingInputME;
 import gregtech.common.tileentities.machines.MTEHatchCraftingInputSlave;
 
+import com.recursive_pineapple.matter_manipulator.mixin.interfaces.CommonBaseMetaTileEntityExt;
+
 import tectech.thing.metaTileEntity.pipe.MTEPipeData;
 import tectech.thing.metaTileEntity.pipe.MTEPipeLaser;
 
@@ -61,11 +63,14 @@ public class GTBlockMover implements BlockMover<GTBlock> {
         imte.setBaseMetaTileEntity(igte);
 
         if (igte instanceof TileEntity te) {
+            if (igte instanceof CommonBaseMetaTileEntityExt ext) ext.mm$keepMTEOnLoad();
             te.readFromNBT(gtBlock.tag());
+
             te.xCoord = x;
             te.yCoord = y;
             te.zCoord = z;
             te.validate();
+
             world.setTileEntity(x, y, z, te);
         }
 

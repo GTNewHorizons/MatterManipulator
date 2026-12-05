@@ -47,6 +47,12 @@ public enum Mixin implements IMixins {
             .addRequiredMod(Mods.AppliedEnergistics2)
             .setPhase(Phase.LATE)
     ),
+    CommonBaseMetaTileEntityKeepMTE(
+        new MixinBuilder("Keep existing MTE when loading tile entity's NBT")
+            .addCommonMixins("MixinCommonBaseMetaTileEntity")
+            .addRequiredMod(Mods.GregTech)
+            .setPhase(Phase.LATE)
+    ),
     //
     ;
 
