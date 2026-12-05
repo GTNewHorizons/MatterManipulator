@@ -10,7 +10,7 @@ import java.util.Arrays;
 import java.util.List;
 
 import net.minecraft.item.ItemStack;
-import net.minecraft.util.ChatComponentText;
+import net.minecraft.util.ChatComponentTranslation;
 import net.minecraft.world.World;
 
 import com.recursive_pineapple.matter_manipulator.common.building.PortableItemStack;
@@ -55,7 +55,7 @@ public class FMPBlockMover implements BlockMover<FMPBlock> {
 
             if (!hasSupportBlock(world, data, x, y, z)) {
                 refundParts(ctx, data);
-                ctx.warn(new ChatComponentText("Could not place " + data.typeId + ": no support block"));
+                ctx.warn(new ChatComponentTranslation("mm.info.warning.fmp.could_not_place_no_support", data.typeId));
                 continue;
             }
 
@@ -71,11 +71,11 @@ public class FMPBlockMover implements BlockMover<FMPBlock> {
                 TileMultipart tile = TileMultipart.addPart(world, coord, part);
                 if (tile == null) {
                     refundParts(ctx, data);
-                    ctx.warn(new ChatComponentText("Could not place multipart: " + data.typeId));
+                    ctx.warn(new ChatComponentTranslation("mm.info.warning.fmp.could_not_place", data.typeId));
                 }
             } catch (Exception e) {
                 refundParts(ctx, data);
-                ctx.error(new ChatComponentText("Failed to add multipart: " + data.typeId));
+                ctx.error(new ChatComponentTranslation("mm.info.error.fmp.failed_to_place", data.typeId));
                 continue;
             }
         }
