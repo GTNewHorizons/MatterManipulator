@@ -144,6 +144,7 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
     protected int toMoveAmount;
     protected int moveOperation = -1;
     protected int shuffledWithoutProgress;
+    protected int shuffledMoveWithoutProgress;
 
     protected int moveOffsetX, moveOffsetY, moveOffsetZ;
     protected int srcMinX, srcMinY, srcMinZ, srcMaxX, srcMaxY, srcMaxZ;
@@ -389,8 +390,6 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
         if (movesBudget == 0) return true;
         if (moves.isEmpty()) return true;
 
-        shuffledWithoutProgress = 0;
-
         Move move = moves.removeFirst();
 
         if (!movesTable.containsKey(move.pack)) { return true; }
@@ -404,25 +403,31 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
         if (!move.snapshotted() && world.isAirBlock(s.x, s.y, s.z)) {
             movesTable.remove(move.pack);
             movesDestTable.remove(move.destPack);
+            shuffledWithoutProgress = 0;
             return true;
         }
 
         if (move.snapshotted() && move.spec.isAir()) {
             movesTable.remove(move.pack);
             movesDestTable.remove(move.destPack);
+            shuffledWithoutProgress = 0;
             return true;
         }
 
-        if (s.getWorld() == d.getWorld() && movesTable.containsKey(CoordinatePacker.pack(d.toVec()))) {
+        long packedCoord = CoordinatePacker.pack(d.toVec());
+
+        if (s.getWorld() == d.getWorld() && movesTable.containsKey(packedCoord)) {
             if (firstPass) {
                 // if the destination overlaps with source, delay this move
                 moves.addLast(move);
                 hasOverlap = true;
+                shuffledWithoutProgress = 0;
                 return true;
             }
 
             if (secondPass && isAttached(move)) {
                 moves.addLast(move);
+                shuffledWithoutProgress = 0;
                 return true;
             }
         }
@@ -430,6 +435,7 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
         // torches, wires and the like go last, so that their support is already in place at the destination
         if (firstPass && isAttached(move)) {
             moves.addLast(move);
+            shuffledWithoutProgress = 0;
             return true;
         }
 
@@ -443,6 +449,7 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
                 s.z,
                 source.getChatComponent()
             );
+            shuffledWithoutProgress = 0;
             tryRefundMove(move);
             movesTable.remove(move.pack);
             movesDestTable.remove(move.destPack);
@@ -478,6 +485,16 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
             case ALL -> true;
         };
 
+        if (!canPlace && movesTable.containsKey(packedCoord)) {
+            if (!isAttached(movesTable.get(packedCoord))) {
+                moves.addLast(move);
+                shuffledWithoutProgress++;
+                return true;
+            } else {
+                canPlace = true;
+            }
+        }
+
         canPlace &= target.getBlock().getBlockHardness(world, d.x, d.y, d.z) >= 0;
 
         if (!canPlace) {
@@ -489,6 +506,7 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
                 d.z,
                 source.getChatComponent()
             );
+            shuffledWithoutProgress = 0;
             tryRefundMove(move);
             movesTable.remove(move.pack);
             movesDestTable.remove(move.destPack);
@@ -496,6 +514,7 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
             return true;
         }
 
+        shuffledWithoutProgress = 0;
         movesBudget--;
         toMove.addLast(move);
         toMoveAmount++;
@@ -509,8 +528,18 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
             movesBudget == 0 ||
                 moves.isEmpty() ||
                 (firstPass && firstPassRemaining == 0) ||
-                (secondPass && secondPassRemaining == 0)
+                (secondPass && secondPassRemaining == 0) ||
+                shuffledWithoutProgress >= moves.size()
         ) {
+            if (!moves.isEmpty() && toMove.isEmpty() && shuffledWithoutProgress >= moves.size()) {
+                shuffledWithoutProgress = 0;
+                sendErrorToPlayer(
+                    player,
+                    "mm.info.error.could_not_move",
+                    new ChatComponentNumber(moves.size())
+                );
+            }
+
             movesBudget = 0;
             return true;
         }
@@ -532,6 +561,12 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
         Location d = move.dest;
 
         BlockSpec source = move.snapshotted() ? move.spec : BlockSpec.fromBlock(this.source, world, s.x, s.y, s.z);
+        if (source.isAir()) {
+            movesTable.remove(move.pack);
+            movesDestTable.remove(move.destPack);
+            shuffledMoveWithoutProgress = 0;
+            return true;
+        }
 
         BlockSpec.fromBlock(target, world, d.x, d.y, d.z);
 
@@ -544,7 +579,7 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
         // if we can't move the source block then skip it for now
         if (!canStayAt(proxiedWorld, s, d, source.getBlock(), sourceMeta, move) || !hasMultipartSupport(proxiedWorld, s, d, move)) {
             toMove.addLast(move);
-            shuffledWithoutProgress++;
+            shuffledMoveWithoutProgress++;
             return true;
         }
 
@@ -601,7 +636,7 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
         buildable.playSound(world, s.x, s.y, s.z, SoundResource.MOB_ENDERMEN_PORTAL);
         buildable.playSound(world, d.x, d.y, d.z, SoundResource.MOB_ENDERMEN_PORTAL);
 
-        shuffledWithoutProgress = 0;
+        shuffledMoveWithoutProgress = 0;
         movedAmount++;
 
         return true;
@@ -609,14 +644,24 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
 
     @FSM.Transition(from = State.NAMES.MOVE_BLOCK, to = State.NAMES.POST_MOVE)
     protected boolean blocksMoved() {
-        return toMove.isEmpty() || movesBudget != 0 || shuffledWithoutProgress == toMove.size();
+        return toMove.isEmpty() || movesBudget != 0 || shuffledMoveWithoutProgress >= toMove.size();
     }
 
     @FSM.Event(State.NAMES.POST_MOVE)
     protected boolean postMove() {
         if (moveOperation == -1) return false;
 
-        if (getRemainingAmount() > 0 && shuffledWithoutProgress >= getRemainingAmount()) {
+        if (moves.isEmpty() && !toMove.isEmpty() && shuffledMoveWithoutProgress > toMove.size()) {
+            shuffledMoveWithoutProgress = 0;
+            sendErrorToPlayer(
+                player,
+                "mm.info.error.could_not_move",
+                new ChatComponentNumber(toMove.size())
+            );
+        }
+
+        if (!moves.isEmpty() && !toMove.isEmpty() && shuffledWithoutProgress + shuffledMoveWithoutProgress > getRemainingAmount()) {
+            shuffledMoveWithoutProgress = 0;
             shuffledWithoutProgress = 0;
             sendErrorToPlayer(
                 player,
@@ -1204,9 +1249,7 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
             if ((flags & 1) != 0) {
                 BlockCaptureDrops.captureDrops(world);
                 this.notifyBlocksOfNeighborChange(x, y, z, block);
-                for (EntityItem item : BlockCaptureDrops.stopCapturingDropEntities(world)) {
-                    storeDroppedItem(item);
-                }
+                BlockCaptureDrops.stopCapturingDrops(world); // voids
             }
 
             // Keep capturing block drops
@@ -1303,6 +1346,11 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
         @Override
         public void markBlockForUpdate(int p_147471_1_, int p_147471_2_, int p_147471_3_) {
             world.markBlockForUpdate(p_147471_1_, p_147471_2_, p_147471_3_);
+        }
+
+        @Override
+        public void scheduleBlockUpdate(int p_147464_1_, int p_147464_2_, int p_147464_3_, Block p_147464_4_, int p_147464_5_) {
+            world.scheduleBlockUpdate(p_147464_1_, p_147464_2_, p_147464_3_, p_147464_4_, p_147464_5_);
         }
     }
 
