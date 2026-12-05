@@ -301,7 +301,7 @@ public class MultipartAnalysisResult implements ITileAnalysisIntegration {
 
         if (part == null) {
             refundPartItems(ctx, data);
-            ctx.error(new ChatComponentTranslation("mm.info.warning.fmp.could_not_create_part", data.typeId));
+            ctx.error(new ChatComponentTranslation("mm.info.error.fmp.could_not_create_part", data.typeId));
             return false;
         }
 
