@@ -185,17 +185,7 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
 
             // Refund drops from blocks that were lost
             for (Move move : movesTable.values()) {
-                if (!move.snapshotted()) continue;
-                if (move.items != null) {
-                    for (Object2LongMap.Entry<ItemId> item : move.items.object2LongEntrySet()) {
-                        buildable.pendingItems.merge(item.getKey(), item.getLongValue(), Long::sum);
-                    }
-                }
-                if (move.fluids != null) {
-                    for (Object2LongMap.Entry<FluidId> fluid : move.fluids.object2LongEntrySet()) {
-                        buildable.pendingFluids.merge(fluid.getKey(), fluid.getLongValue(), Long::sum);
-                    }
-                }
+                tryRefundMove(move);
             }
 
             buildable.actuallyGivePlayerStuff();
@@ -453,6 +443,7 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
                 s.z,
                 source.getChatComponent()
             );
+            tryRefundMove(move);
             movesTable.remove(move.pack);
             movesDestTable.remove(move.destPack);
             movesBudget--;
@@ -471,6 +462,7 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
                 source.getChatComponent()
             );
             shuffledWithoutProgress = 0;
+            tryRefundMove(move);
             movesTable.remove(move.pack);
             movesDestTable.remove(move.destPack);
             movesBudget--;
@@ -497,6 +489,7 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
                 d.z,
                 source.getChatComponent()
             );
+            tryRefundMove(move);
             movesTable.remove(move.pack);
             movesDestTable.remove(move.destPack);
             movesBudget--;
@@ -843,6 +836,22 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
         }
 
         return otherHalfBlock == block ? otherHalfMove : null;
+    }
+
+    protected void tryRefundMove(Move move) {
+        if (!move.snapshotted()) return;
+        if (move.items != null) {
+            for (Object2LongMap.Entry<ItemId> item : move.items.object2LongEntrySet()) {
+                buildable.pendingItems.merge(item.getKey(), item.getLongValue(), Long::sum);
+            }
+            move.items.clear();
+        }
+        if (move.fluids != null) {
+            for (Object2LongMap.Entry<FluidId> fluid : move.fluids.object2LongEntrySet()) {
+                buildable.pendingFluids.merge(fluid.getKey(), fluid.getLongValue(), Long::sum);
+            }
+            move.fluids.clear();
+        }
     }
 
     @Optional(Mods.Names.BLOOD_MAGIC)
