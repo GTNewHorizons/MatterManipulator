@@ -1112,6 +1112,9 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
          **/
         @Override
         public boolean setBlock(int x, int y, int z, Block block, int meta, int flags) {
+            // Voids any previous dropped item
+            BlockCaptureDrops.stopCapturingDrops(world);
+
             Move move = null;
 
             long packedCoord = CoordinatePacker.pack(x, y, z);
