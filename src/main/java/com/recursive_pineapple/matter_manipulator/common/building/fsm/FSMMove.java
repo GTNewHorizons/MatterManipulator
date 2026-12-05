@@ -145,6 +145,7 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
     protected int moveOperation = -1;
     protected int shuffledWithoutProgress;
     protected int shuffledMoveWithoutProgress;
+    protected boolean moveUnsupported;
 
     protected int moveOffsetX, moveOffsetY, moveOffsetZ;
     protected int srcMinX, srcMinY, srcMinZ, srcMaxX, srcMaxY, srcMaxZ;
@@ -486,11 +487,11 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
         };
 
         if (!canPlace && movesTable.containsKey(packedCoord)) {
-            if (!isAttached(movesTable.get(packedCoord))) {
+            if (!moveUnsupported || !isAttached(movesTable.get(packedCoord))) {
                 moves.addLast(move);
                 shuffledWithoutProgress++;
                 return true;
-            } else {
+            } else if (moveUnsupported) {
                 canPlace = true;
             }
         }
@@ -663,11 +664,16 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
         if (!moves.isEmpty() && !toMove.isEmpty() && shuffledWithoutProgress + shuffledMoveWithoutProgress > getRemainingAmount()) {
             shuffledMoveWithoutProgress = 0;
             shuffledWithoutProgress = 0;
-            sendErrorToPlayer(
-                player,
-                "mm.info.error.could_not_move",
-                new ChatComponentNumber(getRemainingAmount())
-            );
+
+            if (!moveUnsupported) {
+                moveUnsupported = true;
+            } else {
+                sendErrorToPlayer(
+                    player,
+                    "mm.info.error.could_not_move",
+                    new ChatComponentNumber(getRemainingAmount())
+                );
+            }
         }
 
         if (firstPass && hasOverlap) {
