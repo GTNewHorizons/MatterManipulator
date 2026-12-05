@@ -194,7 +194,7 @@ public class PendingBuild extends AbstractBuildable implements IBuildable {
                 if (supportsConfiguring()) {
                     applyContext.pendingBlock = block;
                     block.apply(applyContext, world);
-                    rememberP2POutputs(block);
+                    rememberApplied(block);
                     playSound(world, x, y, z, SoundResource.MOB_ENDERMEN_PORTAL);
                 }
 
@@ -264,6 +264,7 @@ public class PendingBuild extends AbstractBuildable implements IBuildable {
         // check if we could place any blocks
         if (toPlace.isEmpty()) {
             if (pendingBlocks.isEmpty()) {
+                startComputers();
                 sendInfoToPlayer(player, "mm.info.finished_placing");
             } else if (attemptsRemaining == 0 && shuffledWithoutProgress < pendingBlocks.size()) {
                 sendInfoToPlayer(player, "mm.info.placed_remaining", 0, pendingBlocks.size());
@@ -342,7 +343,7 @@ public class PendingBuild extends AbstractBuildable implements IBuildable {
                 if (supportsConfiguring()) {
                     applyContext.pendingBlock = pending;
                     pending.apply(applyContext, world);
-                    rememberP2POutputs(pending);
+                    rememberApplied(pending);
                 }
 
                 wirelessLinkFixer.tryApply(world, x, y, z);
@@ -406,7 +407,7 @@ public class PendingBuild extends AbstractBuildable implements IBuildable {
 
             applyContext.pendingBlock = pending;
             pending.apply(applyContext, world);
-            rememberP2POutputs(pending);
+            rememberApplied(pending);
 
             wirelessLinkFixer.tryApply(world, x, y, z);
         }
@@ -479,7 +480,9 @@ public class PendingBuild extends AbstractBuildable implements IBuildable {
         return pendingBlocks.removeFirst();
     }
 
-    private void rememberP2POutputs(PendingBlock applied) {
+    private void rememberApplied(PendingBlock applied) {
+        rememberComputer(applied);
+
         if (applied.smartCopy != null && applied.smartCopy.action == SmartCopyIntegration.SmartCopyAction.INTERFACE_TO_P2P) {
             appliedP2POutputs.add(applied);
         }

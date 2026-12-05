@@ -8,6 +8,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Iterator;
+import java.util.List;
 import java.util.function.BooleanSupplier;
 
 import net.minecraft.block.Block;
@@ -19,6 +20,7 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.tileentity.TileEntity;
+import net.minecraft.util.ChatComponentTranslation;
 import net.minecraft.world.World;
 
 import net.minecraftforge.common.MinecraftForge;
@@ -74,6 +76,9 @@ import org.joml.Vector3d;
 import crazypants.enderio.conduit.IConduit;
 import crazypants.enderio.conduit.IConduitBundle;
 import it.unimi.dsi.fastutil.Pair;
+import li.cil.oc.api.Network;
+import li.cil.oc.api.machine.Machine;
+import li.cil.oc.api.machine.MachineHost;
 
 /**
  * Handles all generic manipulator building logic.
@@ -402,6 +407,46 @@ public class AbstractBuildable extends MMInventory {
     protected void resetTileColour(TileEntity te) {
         if (te instanceof IColorableTile colorable) {
             colorable.recolourBlock(ForgeDirection.NORTH, AEColor.Transparent, player);
+        }
+    }
+
+    private final List<PendingBlock> computersToStart = new ArrayList<>();
+
+    public void rememberComputer(PendingBlock applied) {
+        if (applied.ocRunning) computersToStart.add(applied);
+    }
+
+    /// call only when the build is complete
+    public void startComputers() {
+        if (Mods.OpenComputers.isModLoaded()) {
+            for (PendingBlock block : computersToStart)
+                startComputer(block);
+        }
+
+        computersToStart.clear();
+    }
+
+    @Optional(Names.OPEN_COMPUTERS)
+    private void startComputer(PendingBlock block) {
+        TileEntity te = player.worldObj.getTileEntity(block.x, block.y, block.z);
+
+        if (!(te instanceof MachineHost host)) return;
+
+        Machine machine = host.machine();
+
+        if (machine == null || machine.isRunning()) return;
+
+        if (machine.node().network() == null) Network.joinOrCreateNetwork(te);
+
+        if (!machine.start()) {
+            sendWarningToPlayer(
+                player,
+                "mm.info.warning.only_message",
+                block.x,
+                block.y,
+                block.z,
+                new ChatComponentTranslation("mm.info.warning.could_not_start_computer")
+            );
         }
     }
 
