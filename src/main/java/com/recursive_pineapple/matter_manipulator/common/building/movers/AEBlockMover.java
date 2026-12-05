@@ -7,6 +7,7 @@ import java.util.Set;
 
 import net.minecraft.block.Block;
 import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.tileentity.TileEntity;
 import net.minecraft.world.World;
 
 import appeng.api.networking.IGridHost;
@@ -32,7 +33,9 @@ public class AEBlockMover implements BlockMover<AEBlock> {
     public AEBlock snapshot(MoveApplyContext ctx, World world, int x, int y, int z) {
         Block block = world.getBlock(x, y, z);
         int meta = world.getBlockMetadata(x, y, z);
-        AEBaseTile tile = (AEBaseTile) world.getTileEntity(x, y, z);
+
+        TileEntity te = world.getTileEntity(x, y, z);
+        AEBaseTile tile = (AEBaseTile) te;
 
         if (tile instanceof TileCraftingTile tileCrafting && tileCrafting.getCluster() instanceof CraftingCPUCluster cpu) {
             // Preserve the crafting cluster
@@ -71,7 +74,7 @@ public class AEBlockMover implements BlockMover<AEBlock> {
         }
 
         NBTTagCompound tag = new NBTTagCompound();
-        tile.writeToNBT(tag);
+        te.writeToNBT(tag);
 
         return new AEBlock(block, meta, tile, tag);
     }
