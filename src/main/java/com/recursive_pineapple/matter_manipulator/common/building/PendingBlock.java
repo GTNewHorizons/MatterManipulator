@@ -149,7 +149,7 @@ public class PendingBlock extends Location {
         return spec.getItem();
     }
 
-    private List<ITileAnalysisIntegration> getIntegrations() {
+    public List<ITileAnalysisIntegration> getIntegrations() {
         List<ITileAnalysisIntegration> list = new ArrayList<>();
 
         if (gt != null) list.add(gt);
