@@ -314,6 +314,8 @@ public class PendingMove extends AbstractBuildable implements IBuildable {
             if (MultipartAnalysisResult.isMultipart(te)) return MultipartAnalysisResult.hasAttachedParts(te);
         }
 
+        if (Mods.Thaumcraft.isModLoaded() && InteropConstants.isThaumcraftAttached(world.getTileEntity(x, y, z))) { return true; }
+
         Material material = block.getMaterial();
 
         if (!material.isSolid() && !material.isLiquid() && material != Material.air) return true;

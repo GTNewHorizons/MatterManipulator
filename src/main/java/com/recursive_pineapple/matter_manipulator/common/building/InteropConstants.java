@@ -4,6 +4,7 @@ import net.minecraft.block.Block;
 import net.minecraft.block.material.MaterialLiquid;
 import net.minecraft.block.material.MaterialTransparent;
 import net.minecraft.init.Blocks;
+import net.minecraft.tileentity.TileEntity;
 
 import net.minecraftforge.oredict.OreDictionary;
 
@@ -15,6 +16,17 @@ import com.recursive_pineapple.matter_manipulator.common.utils.LazyBlockSpec;
 import com.recursive_pineapple.matter_manipulator.common.utils.MMValues;
 import com.recursive_pineapple.matter_manipulator.common.utils.Mods;
 import com.recursive_pineapple.matter_manipulator.common.utils.Mods.Names;
+
+import thaumcraft.common.tiles.TileArcaneBore;
+import thaumcraft.common.tiles.TileArcaneLamp;
+import thaumcraft.common.tiles.TileArcaneLampGrowth;
+import thaumcraft.common.tiles.TileBrainbox;
+import thaumcraft.common.tiles.TileCrystal;
+import thaumcraft.common.tiles.TileMirror;
+import thaumcraft.common.tiles.TileMirrorEssentia;
+import thaumcraft.common.tiles.TileThaumatorium;
+import thaumcraft.common.tiles.TileThaumatoriumTop;
+import thaumcraft.common.tiles.TileVisRelay;
 
 /**
  * Various constants or static methods used for interop.
@@ -62,6 +74,22 @@ public class InteropConstants {
         if (ARCANE_LAMP_LIGHT.matches(block, meta)) return false;
 
         return true;
+    }
+
+    /**
+     * Thaumcraft blocks that pop off without the block they hang on
+     */
+    @Optional(Names.THAUMCRAFT)
+    public static boolean isThaumcraftAttached(TileEntity te) {
+        return te instanceof TileVisRelay || te instanceof TileCrystal ||
+            te instanceof TileArcaneLamp ||
+            te instanceof TileArcaneLampGrowth ||
+            te instanceof TileBrainbox ||
+            te instanceof TileThaumatorium ||
+            te instanceof TileThaumatoriumTop ||
+            te instanceof TileArcaneBore ||
+            te instanceof TileMirror ||
+            te instanceof TileMirrorEssentia;
     }
 
     @Optional(Names.GREG_TECH_NH)
