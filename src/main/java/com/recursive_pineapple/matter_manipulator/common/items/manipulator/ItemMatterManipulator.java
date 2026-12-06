@@ -1641,7 +1641,7 @@ public class ItemMatterManipulator extends Item implements ISpecialElectricItem,
                     UIBuildContext buildContext2 = new UIBuildContext(buildContext.getPlayer());
                     TransformWindow transformWindow = new TransformWindow(buildContext2);
 
-                    if (state.config.placeMode != PlaceMode.COPYING) {
+                    if (state.config.placeMode != PlaceMode.COPYING && state.config.placeMode != PlaceMode.MOVING) {
                         transformWindow.buildDirectionWidget();
                     }
 
