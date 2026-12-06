@@ -3,6 +3,7 @@ package com.recursive_pineapple.matter_manipulator.common.building.movers;
 import java.util.ArrayList;
 import java.util.List;
 
+import net.minecraft.block.Block;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.world.World;
@@ -14,12 +15,12 @@ import gregtech.api.metatileentity.BaseMetaTileEntity;
 import gregtech.common.tileentities.machines.MTEHatchCraftingInputME;
 import gregtech.common.tileentities.machines.MTEHatchCraftingInputSlave;
 
-import com.recursive_pineapple.matter_manipulator.common.building.PendingMove;
+import com.recursive_pineapple.matter_manipulator.mixin.interfaces.CommonBaseMetaTileEntityExt;
 
 import tectech.thing.metaTileEntity.pipe.MTEPipeData;
 import tectech.thing.metaTileEntity.pipe.MTEPipeLaser;
 
-public class GTBlockMover extends StandardBlockMover {
+public class GTBlockMover implements BlockMover<GTBlock> {
 
     public static final GTBlockMover INSTANCE = new GTBlockMover();
 
@@ -29,55 +30,72 @@ public class GTBlockMover extends StandardBlockMover {
     }
 
     @Override
-    public StandardBlock remove(PendingMove pendingMove, World world, int x, int y, int z) {
+    public GTBlock snapshot(MoveApplyContext ctx, World world, int x, int y, int z) {
         List<MTEHatchCraftingInputSlave> proxies = getProxies(world.getTileEntity(x, y, z));
 
-        // Because GT uses this to call MTE.onRemoval() :doom:
-        world.getBlock(x, y, z).getDrops(world, x, y, z, world.getBlockMetadata(x, y, z), 0);
+        Block block = world.getBlock(x, y, z);
+        int meta = world.getBlockMetadata(x, y, z);
 
-        StandardBlock standardBlock = super.remove(pendingMove, world, x, y, z);
+        TileEntity te = world.getTileEntity(x, y, z);
+        IGregTechTileEntity igte = (IGregTechTileEntity) te;
 
-        if (!proxies.isEmpty() && pendingMove != null) {
-            pendingMove.getMoverState().put(standardBlock, proxies);
+        NBTTagCompound tag = new NBTTagCompound();
+        te.writeToNBT(tag);
+
+        GTBlock gtBlock = new GTBlock(block, meta, igte, igte.getMetaTileEntity(), tag);
+
+        if (!proxies.isEmpty() && ctx != null) {
+            ctx.getMoverState().put(gtBlock, proxies);
         }
 
-        return standardBlock;
+        return gtBlock;
     }
 
     @Override
-    public void place(PendingMove pendingMove, World world, int x, int y, int z, StandardBlock standardBlock) {
-        super.place(pendingMove, world, x, y, z, standardBlock);
+    public void place(MoveApplyContext ctx, World world, int x, int y, int z, GTBlock gtBlock) {
+        world.setBlock(x, y, z, gtBlock.block(), gtBlock.meta(), 3);
 
-        TileEntity te = world.getTileEntity(x, y, z);
+        IGregTechTileEntity igte = gtBlock.igte();
+        IMetaTileEntity imte = gtBlock.mte();
 
-        if (te instanceof IGregTechTileEntity igte) {
-            if (igte instanceof BaseMetaTileEntity bmte) {
-                bmte.setCableUpdateDelay(100);
-            }
+        if (imte == null) return;
 
-            IMetaTileEntity imte = igte.getMetaTileEntity();
+        imte.setBaseMetaTileEntity(igte);
 
-            if (imte instanceof MTEPipeLaser laserPipe) {
-                laserPipe.updateNeighboringNetworks();
-            }
+        if (igte instanceof TileEntity te) {
+            if (igte instanceof CommonBaseMetaTileEntityExt ext) ext.mm$keepMTEOnLoad();
+            te.readFromNBT(gtBlock.tag());
 
-            if (imte instanceof MTEPipeData dataPipe) {
-                dataPipe.updateNeighboringNetworks();
-            }
+            te.xCoord = x;
+            te.yCoord = y;
+            te.zCoord = z;
+            te.validate();
 
-            if (imte instanceof MTEHatchCraftingInputSlave proxy) {
-                linkToSavedMaster(proxy, standardBlock);
-            }
+            world.setTileEntity(x, y, z, te);
         }
 
-        if (te instanceof IIC2Enet enet) {
+        if (igte instanceof BaseMetaTileEntity bmte) {
+            bmte.setCableUpdateDelay(100);
+        }
+
+        if (imte instanceof MTEPipeLaser laserPipe) {
+            laserPipe.updateNeighboringNetworks();
+        }
+
+        if (imte instanceof MTEPipeData dataPipe) {
+            dataPipe.updateNeighboringNetworks();
+        }
+
+        if (imte instanceof MTEHatchCraftingInputSlave proxy) {
+            linkToSavedMaster(proxy, gtBlock);
+        }
+
+        if (igte instanceof IIC2Enet enet) {
             enet.doEnetUpdate();
         }
 
         @SuppressWarnings("unchecked")
-        List<MTEHatchCraftingInputSlave> proxies = pendingMove == null ?
-            null :
-            (List<MTEHatchCraftingInputSlave>) pendingMove.getMoverState().remove(standardBlock);
+        List<MTEHatchCraftingInputSlave> proxies = (List<MTEHatchCraftingInputSlave>) ctx.getMoverState().remove(gtBlock);
 
         if (proxies != null) {
             for (MTEHatchCraftingInputSlave proxy : proxies) {
@@ -110,11 +128,14 @@ public class GTBlockMover extends StandardBlockMover {
      * A moved proxy links to its buffer at its saved position right away instead of on its next 100 tick retry, so a
      * buffer that is moved later in this move still takes it along. If the buffer doesn't get moved, it stays linked.
      */
-    private static void linkToSavedMaster(MTEHatchCraftingInputSlave proxy, StandardBlock standardBlock) {
-        NBTTagCompound tileData = standardBlock.tileData();
-        if (tileData == null || !tileData.hasKey("master")) return;
+    private static void linkToSavedMaster(MTEHatchCraftingInputSlave proxy, GTBlock gtBlock) {
+        IMetaTileEntity imte = gtBlock.mte();
+        if (!(imte instanceof MTEHatchCraftingInputSlave slave)) return;
+        if (slave.getBaseMetaTileEntity() == null) return;
 
-        NBTTagCompound master = tileData.getCompoundTag("master");
-        proxy.trySetMasterFromCoord(master.getInteger("x"), master.getInteger("y"), master.getInteger("z"));
+        MTEHatchCraftingInputME master = slave.getMaster();
+        if (master == null || master.getBaseMetaTileEntity() == null) return;
+
+        proxy.trySetMasterFromCoord(master.getTileEntity().xCoord, master.getTileEntity().yCoord, master.getTileEntity().zCoord);
     }
 }
