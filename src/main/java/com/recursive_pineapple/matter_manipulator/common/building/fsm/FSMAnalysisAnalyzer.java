@@ -28,7 +28,6 @@ public class FSMAnalysisAnalyzer extends FSM<FSMAnalysisAnalyzer.State, FSMAnaly
         WAIT_REGION,
         INIT_BLOCK_ITERATOR,
         SELECT_MODE,
-        NON_COPY,
         INIT_SMART_COPY,
         WAIT_SMART_COPY,
         PROCESS_BLOCK,
@@ -50,7 +49,6 @@ public class FSMAnalysisAnalyzer extends FSM<FSMAnalysisAnalyzer.State, FSMAnaly
             public static final String WAIT_REGION = "WAIT_REGION";
             public static final String INIT_BLOCK_ITERATOR = "INIT_BLOCK_ITERATOR";
             public static final String SELECT_MODE = "SELECT_MODE";
-            public static final String NON_COPY = "NON_COPY";
             public static final String INIT_SMART_COPY = "INIT_SMART_COPY";
             public static final String WAIT_SMART_COPY = "WAIT_SMART_COPY";
             public static final String PROCESS_BLOCK = "PROCESS_BLOCK";
@@ -157,25 +155,9 @@ public class FSMAnalysisAnalyzer extends FSM<FSMAnalysisAnalyzer.State, FSMAnaly
         return state.config.placeMode == MMState.PlaceMode.COPYING;
     }
 
-    @FSM.Transition(from = State.NAMES.SELECT_MODE, to = State.NAMES.NON_COPY)
+    @FSM.Transition(from = State.NAMES.SELECT_MODE, to = State.NAMES.PROCESS_BLOCK)
     protected boolean isNotCopyMode() {
         return state.config.placeMode != MMState.PlaceMode.COPYING;
-    }
-
-    @FSM.Event(State.NAMES.NON_COPY)
-    protected boolean applyDestinationOffset() {
-        Location coordC = state.config.coordC;
-        blocks.forEach(block -> {
-            block.x += coordC.x;
-            block.y += coordC.y;
-            block.z += coordC.z;
-        });
-        return true;
-    }
-
-    @FSM.Transition(from = State.NAMES.NON_COPY, to = State.NAMES.FINISH)
-    protected boolean nonCopyComplete() {
-        return true;
     }
 
     @FSM.Event(State.NAMES.INIT_SMART_COPY)
@@ -226,12 +208,17 @@ public class FSMAnalysisAnalyzer extends FSM<FSMAnalysisAnalyzer.State, FSMAnaly
 
     @FSM.Transition(from = State.NAMES.PROCESS_BLOCK, to = State.NAMES.INIT_BASE_POST)
     protected boolean baseBlocksCompleteWithoutSpan() {
-        return state.config.arraySpan == null && !blockIterator.hasNext();
+        return state.config.placeMode == MMState.PlaceMode.COPYING && state.config.arraySpan == null && !blockIterator.hasNext();
     }
 
     @FSM.Transition(from = State.NAMES.PROCESS_BLOCK, to = State.NAMES.INIT_SPAN)
     protected boolean baseBlocksCompleteWithSpan() {
-        return state.config.arraySpan != null && !blockIterator.hasNext();
+        return state.config.placeMode == MMState.PlaceMode.COPYING && state.config.arraySpan != null && !blockIterator.hasNext();
+    }
+
+    @FSM.Transition(from = State.NAMES.PROCESS_BLOCK, to = State.NAMES.COMPLETE_BASE)
+    protected boolean baseBlocksCompletedNoCopy() {
+        return state.config.placeMode != MMState.PlaceMode.COPYING && !blockIterator.hasNext();
     }
 
     @FSM.Event(State.NAMES.INIT_BASE_POST)
