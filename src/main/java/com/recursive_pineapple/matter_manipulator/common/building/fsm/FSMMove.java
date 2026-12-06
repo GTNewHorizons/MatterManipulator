@@ -1291,7 +1291,7 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
                     // Block like door and bed drops their item after their respective block got removed
                     boolean isTwoHalfBlock = existingBlock instanceof BlockDoor || existingBlock instanceof BlockBed;
 
-                    // what the fhdjhds, why do i even need to do this?
+                    // somehow this half of a door also drops door on the other half of a door even though the other half is already removed ;)
                     boolean coordUnder = (int) Math.floor(item.posX) == x && (int) Math.floor(item.posY) == y - 1 && (int) Math.floor(item.posZ) == z;
                     boolean isDoorOtherHalf = existingBlock instanceof BlockDoor && (existingMeta & 8) != 0;
 
