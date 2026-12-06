@@ -196,6 +196,9 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
                 MMMod.LOG.error("Move stopped without delivering all items! There's a bug somewhere!");
             }
         }
+        if (state.config.transform != null) {
+            state.config.transform.uncacheRotation();
+        }
         finished = true;
     }
 
@@ -304,6 +307,10 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
         movesDestTable = new Long2LongOpenHashMap();
         moverState = new IdentityHashMap<>();
 
+        if (state.config.transform != null) {
+            state.config.transform.cacheRotation();
+        }
+
         return true;
     }
 
@@ -325,6 +332,11 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
         Vector3i voxelDest = new Vector3i(voxelSrc.x, voxelSrc.y, voxelSrc.z);
 
         voxelDest.sub(state.config.coordA.toVec());
+
+        if (state.config.transform != null) {
+            state.config.transform.apply(voxelDest);
+        }
+
         voxelDest.add(state.config.coordC.toVec());
 
         Location src = new Location(state.config.coordA.getWorld(), voxelSrc);
@@ -967,6 +979,8 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
             if (mover == null || state == null || pending == null) return;
 
             mover.place(ctx, world, dest.x, dest.y, dest.z, state);
+
+            if (ctx.getConfig().transform != null) pending.transform(ctx.getConfig().transform);
             pending.apply(ctx, world);
         }
     }
