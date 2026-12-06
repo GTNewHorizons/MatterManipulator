@@ -535,11 +535,15 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
         ) {
             if (!moves.isEmpty() && toMove.isEmpty() && shuffledWithoutProgress >= moves.size()) {
                 shuffledWithoutProgress = 0;
-                sendErrorToPlayer(
-                    player,
-                    "mm.info.error.could_not_move",
-                    new ChatComponentNumber(moves.size())
-                );
+                if (!moveUnsupported) {
+                    moveUnsupported = true;
+                } else {
+                    sendErrorToPlayer(
+                        player,
+                        "mm.info.error.could_not_move",
+                        new ChatComponentNumber(moves.size())
+                    );
+                }
             }
 
             movesBudget = 0;
