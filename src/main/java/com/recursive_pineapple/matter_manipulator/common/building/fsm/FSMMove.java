@@ -75,6 +75,7 @@ import com.recursive_pineapple.matter_manipulator.mixin.BlockCaptureDrops;
 import org.joml.Vector3i;
 
 import WayofTime.alchemicalWizardry.api.event.TeleposeEvent;
+import codechicken.multipart.BlockMultipart;
 import it.unimi.dsi.fastutil.booleans.BooleanObjectImmutablePair;
 import it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
@@ -625,7 +626,6 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
             );
 
             try {
-                BlockCaptureDrops.captureDrops(d.getWorld());
                 interceptedWorldD.notifyBlocksOfNeighborChange(d.x, d.y, d.z, Blocks.air);
             } finally {
                 for (EntityItem item : BlockCaptureDrops.stopCapturingDropEntities(d.getWorld())) {
@@ -722,7 +722,6 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
 
         if (!move.snapshotted()) {
             try {
-                BlockCaptureDrops.captureDrops(s.getWorld());
                 interceptedWorldS.setBlockToAir(s.x, s.y, s.z);
             } finally {
                 for (EntityItem item : BlockCaptureDrops.stopCapturingDropEntities(s.getWorld())) {
@@ -732,8 +731,6 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
         }
 
         try {
-            BlockCaptureDrops.captureDrops(d.getWorld());
-
             moveContext.move = move;
             moveContext.fromSrc = false;
             move.place(moveContext, interceptedWorldD);
@@ -750,13 +747,13 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
     }
 
     protected void storeDroppedItem(EntityItem item) {
-        int x = (int) item.posX;
-        int y = (int) item.posY;
-        int z = (int) item.posZ;
+        int x = (int) Math.floor(item.posX);
+        int y = (int) Math.floor(item.posY);
+        int z = (int) Math.floor(item.posZ);
 
         ItemStack stack = item.getEntityItem();
         long packedCoord = CoordinatePacker.pack(x, y, z);
-        Move move = movesTable.get(packedCoord);
+        Move move = item.worldObj == state.config.coordA.getWorld() ? movesTable.get(packedCoord) : null;
 
         if (move != null && !move.snapshotted()) {
             ItemId itemId = ItemId.create(stack);
@@ -1178,9 +1175,6 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
          **/
         @Override
         public boolean setBlock(int x, int y, int z, Block block, int meta, int flags) {
-            // Voids any previous dropped item
-            BlockCaptureDrops.stopCapturingDrops(world);
-
             Move move = null;
 
             long packedCoord = CoordinatePacker.pack(x, y, z);
@@ -1198,6 +1192,18 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
             }
 
             BlockSpec.fromBlock(pooledSpec, world, x, y, z);
+
+            for (EntityItem item : BlockCaptureDrops.stopCapturingDropEntities(world)) {
+                // Voids previous dropped items on the same coord
+                boolean sameCoord = (int) Math.floor(item.posX) == x && (int) Math.floor(item.posY) == y && (int) Math.floor(item.posZ) == z;
+                // FMP already removed the part that was dropped once we we got here
+                boolean storeItem = pooledSpec.getBlock() instanceof BlockMultipart || !sameCoord;
+
+                if (storeItem) {
+                    storeDroppedItem(item);
+                }
+            }
+
             worldBuildable.removeBlock(world, x, y, z, pooledSpec, false);
 
             if (move != null && !isMoveSnapshotted) {
@@ -1236,7 +1242,7 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
                 this.setBlockToAir(otherHalfMove.src.x, otherHalfMove.src.y, otherHalfMove.src.z);
             }
 
-            if (movesDestTable.containsKey(packedCoord)) {
+            if (world == state.config.coordC.getWorld() && movesDestTable.containsKey(packedCoord)) {
                 long moveCoord = movesDestTable.remove(packedCoord);
                 Move destMove = movesTable.remove(moveCoord);
 
@@ -1253,9 +1259,7 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
             }
 
             if ((flags & 1) != 0) {
-                BlockCaptureDrops.captureDrops(world);
                 this.notifyBlocksOfNeighborChange(x, y, z, block);
-                BlockCaptureDrops.stopCapturingDrops(world); // voids
             }
 
             // Keep capturing block drops
@@ -1266,13 +1270,8 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
 
         @Override
         public void notifyBlockOfNeighborChange(int x, int y, int z, Block block) {
-            if (world != state.config.coordA.getWorld()) {
-                super.notifyBlockOfNeighborChange(x, y, z, block);
-                return;
-            }
-
             long packedCoord = CoordinatePacker.pack(x, y, z);
-            Move move = movesTable.get(packedCoord);
+            Move move = world == state.config.coordA.getWorld() ? movesTable.get(packedCoord) : null;
 
             boolean hasMultipartSupport = move == null || move.snapshotted() || hasMultipartSupport(this, move.src, move.src, move);
 
@@ -1280,7 +1279,24 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
             if (!hasMultipartSupport) {
                 this.setBlockToAir(x, y, z);
             } else {
+                BlockCaptureDrops.captureDrops(world);
+
+                Block existingBlock = world.getBlock(x, y, z);
+                int existingMeta = world.getBlockMetadata(x, y, z);
+
                 super.notifyBlockOfNeighborChange(x, y, z, block);
+
+                for (EntityItem item : BlockCaptureDrops.stopCapturingDropEntities(world)) {
+                    boolean coordSame = (int) Math.floor(item.posX) == x && (int) Math.floor(item.posY) == y && (int) Math.floor(item.posZ) == z;
+                    // Block like door and bed drops their item after their respective block got removed
+                    boolean isTwoHalfBlock = existingBlock instanceof BlockDoor || existingBlock instanceof BlockBed;
+
+                    // what the fhdjhds, why do i even need to do this?
+                    boolean coordUnder = (int) Math.floor(item.posX) == x && (int) Math.floor(item.posY) == y - 1 && (int) Math.floor(item.posZ) == z;
+                    boolean isDoorOtherHalf = existingBlock instanceof BlockDoor && (existingMeta & 8) != 0;
+
+                    if (!(coordSame && isTwoHalfBlock) && !(coordUnder && isDoorOtherHalf)) storeDroppedItem(item);
+                }
             }
         }
 
