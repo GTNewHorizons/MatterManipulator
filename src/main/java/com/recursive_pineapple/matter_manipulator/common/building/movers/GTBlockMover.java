@@ -1,18 +1,35 @@
 package com.recursive_pineapple.matter_manipulator.common.building.movers;
 
+import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.tileentity.TileEntity;
+import net.minecraft.util.ChatComponentTranslation;
 import net.minecraft.world.World;
 
+import net.minecraftforge.common.util.ForgeDirection;
+
+import gregtech.api.covers.CoverRegistry;
+import gregtech.api.interfaces.metatileentity.IConnectable;
 import gregtech.api.interfaces.metatileentity.IMetaTileEntity;
 import gregtech.api.interfaces.tileentity.IGregTechTileEntity;
 import gregtech.api.interfaces.tileentity.IIC2Enet;
 import gregtech.api.metatileentity.BaseMetaTileEntity;
+import gregtech.api.metatileentity.implementations.MTEBasicMachine;
+import gregtech.api.metatileentity.implementations.MTEFluidPipe;
 import gregtech.common.tileentities.machines.MTEHatchCraftingInputME;
 import gregtech.common.tileentities.machines.MTEHatchCraftingInputSlave;
 
+import com.gtnewhorizon.gtnhlib.chat.customcomponents.ChatComponentItemName;
 import com.gtnewhorizon.gtnhlib.util.CoordinatePacker;
+import com.gtnewhorizon.structurelib.alignment.IAlignment;
+import com.gtnewhorizon.structurelib.alignment.IAlignmentProvider;
+import com.gtnewhorizon.structurelib.alignment.enumerable.ExtendedFacing;
+import com.gtnewhorizon.structurelib.alignment.enumerable.Flip;
+import com.recursive_pineapple.matter_manipulator.common.building.CoverData;
+import com.recursive_pineapple.matter_manipulator.common.items.manipulator.Transform;
+import com.recursive_pineapple.matter_manipulator.common.utils.MMUtils;
 
+import gtnhlanth.common.beamline.MTEBeamlinePipe;
 import it.unimi.dsi.fastutil.longs.Long2LongMap;
 import it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
@@ -65,6 +82,10 @@ public class GTBlockMover extends StandardBlockMover {
         TileEntity te = world.getTileEntity(x, y, z);
         if (!(te instanceof IGregTechTileEntity igte)) return;
 
+        if (ctx.getConfig().transform != null) {
+            transform(ctx, ctx.getConfig().transform, igte);
+        }
+
         if (igte instanceof BaseMetaTileEntity bmte) {
             bmte.setCableUpdateDelay(100);
         }
@@ -111,6 +132,116 @@ public class GTBlockMover extends StandardBlockMover {
                 LINK_TRACKER_KEY,
                 k -> new CraftingInputLinkTracker()
             );
+    }
+
+    /** Adopted from {@link com.recursive_pineapple.matter_manipulator.common.building.GTAnalysisResult} */
+    protected void transform(MoveApplyContext ctx, Transform transform, IGregTechTileEntity igte) {
+        IMetaTileEntity imte = igte.getMetaTileEntity();
+
+        if (imte instanceof MTEBasicMachine bm) {
+            bm.setMainFacing(transform.apply(bm.mMainFacing));
+        }
+
+        if (imte instanceof IAlignmentProvider provider) {
+            IAlignment alignment = provider.getAlignment();
+            if (alignment != null) {
+                ExtendedFacing facing = transform.apply(alignment.getExtendedFacing());
+
+                // maintenance hatches can be rotated but not flipped
+                if (!alignment.isNewExtendedFacingValid(facing)) {
+                    facing = ExtendedFacing.of(facing.getDirection(), facing.getRotation(), Flip.NONE);
+                }
+
+                if (alignment.isNewExtendedFacingValid(facing)) {
+                    igte.setFrontFacing(facing.getDirection());
+                    alignment.toolSetExtendedFacing(facing);
+                } else {
+                    ctx.error(
+                        new ChatComponentTranslation(
+                            "mm.info.error.could_not_set_direction_to",
+                            new ChatComponentTranslation(MMUtils.getFacingUnlocalizedName(facing))
+                        )
+                    );
+                }
+            }
+        } else {
+            ForgeDirection front = MMUtils.nullIfUnknown(igte.getFrontFacing());
+            if (front != null) {
+                igte.setFrontFacing(transform.apply(front));
+            }
+        }
+
+        // check for connections
+        if (imte instanceof IConnectable connectable && shouldMutateConnections(connectable)) {
+            byte connections = 0;
+
+            for (ForgeDirection dir : ForgeDirection.VALID_DIRECTIONS) {
+                if (connectable.isConnectedAtSide(dir)) {
+                    connections |= dir.flag;
+                }
+            }
+
+            connections = transform.applyBits(connections);
+
+            for (ForgeDirection dir : ForgeDirection.VALID_DIRECTIONS) {
+                boolean connect = (connections & dir.flag) != 0;
+                if (connectable.isConnectedAtSide(dir) != connect) {
+                    if (connect) {
+                        connectable.connect(dir);
+                    } else {
+                        connectable.disconnect(dir);
+                    }
+                }
+            }
+        }
+
+        if (imte instanceof MTEFluidPipe fluidPipe) {
+            fluidPipe.mDisableInput = transform.applyBits(fluidPipe.mDisableInput);
+        }
+
+        CoverData[] covers = new CoverData[6];
+        boolean[] coverExists = new boolean[6];
+        ForgeDirection[] coversDir = new ForgeDirection[6];
+        byte strongRedstone = 0;
+
+        // check each side for covers
+        for (ForgeDirection dir : ForgeDirection.VALID_DIRECTIONS) {
+            ForgeDirection newDir = transform.apply(dir);
+
+            coversDir[dir.ordinal()] = newDir;
+
+            if (igte.hasCoverAtSide(dir)) {
+                CoverData cover = CoverData.fromMachine(igte, dir);
+
+                coverExists[dir.ordinal()] = true;
+                covers[newDir.ordinal()] = cover;
+
+                if (igte.getRedstoneOutputStrength(dir)) {
+                    strongRedstone |= (byte) dir.flag;
+                }
+            }
+        }
+
+        strongRedstone = transform.applyBits(strongRedstone);
+
+        for (ForgeDirection dir : ForgeDirection.VALID_DIRECTIONS) {
+            if (coversDir[dir.ordinal()] == dir) continue;
+
+            boolean coverExist = coverExists[dir.ordinal()];
+            CoverData cover = covers[dir.ordinal()];
+
+            if (!coverExist && cover == null) continue;
+            if (coverExist && cover == null)
+                igte.detachCover(dir);
+            else if (!coverExist)
+                installCover(ctx, igte, dir, cover);
+            else {
+                igte.detachCover(dir);
+                installCover(ctx, igte, dir, cover);
+            }
+
+            igte.setRedstoneOutputStrength(dir, (strongRedstone & dir.flag) != 0);
+        }
     }
 
     private static LongList getProxyPositions(MTEHatchCraftingInputME buffer) {
@@ -241,5 +372,39 @@ public class GTBlockMover extends StandardBlockMover {
             );
             waitingProxies.computeIfAbsent(oldMasterPos, k -> new LongArrayList()).add(newProxyPos);
         }
+    }
+
+    private static void installCover(MoveApplyContext ctx, IGregTechTileEntity igte, ForgeDirection side, CoverData cover) {
+        ItemStack stack = cover.getCoverStack();
+
+        if (!igte.getMetaTileEntity().allowCoverOnSide(side, stack)) {
+            ctx.error(
+                new ChatComponentTranslation(
+                    "mm.info.error.was_not_allowed_to_put_cover_on",
+                    new ChatComponentTranslation(MMUtils.getDirectionUnlocalizedName(side, true)),
+                    new ChatComponentItemName(stack)
+                )
+            );
+            ctx.givePlayerItems(stack);
+            return;
+        }
+
+        CoverRegistry.getCoverPlacer(stack).placeCover(ctx.getRealPlayer(), stack, igte, side);
+
+        if (igte.getCoverAtSide(side).allowsCopyPasteTool()) {
+            igte.updateAttachedCover(
+                cover.coverID,
+                side,
+                cover.coverData
+            );
+        }
+    }
+
+    private boolean shouldMutateConnections(IConnectable conn) {
+        if (conn instanceof MTEPipeLaser) return false;
+        if (conn instanceof MTEPipeData) return false;
+        if (conn instanceof MTEBeamlinePipe) return false;
+
+        return true;
     }
 }

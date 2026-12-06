@@ -13,7 +13,9 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.util.ChatComponentTranslation;
 import net.minecraft.world.World;
 
+import com.recursive_pineapple.matter_manipulator.common.building.FMPPartTransforms;
 import com.recursive_pineapple.matter_manipulator.common.building.PortableItemStack;
+import com.recursive_pineapple.matter_manipulator.common.items.manipulator.Transform;
 
 import codechicken.lib.vec.BlockCoord;
 import codechicken.multipart.MultiPartRegistry;
@@ -40,7 +42,13 @@ public class FMPBlockMover implements BlockMover<FMPBlock> {
             parts[i] = capturePart(partList.get(i));
         }
 
-        return new FMPBlock(parts);
+        FMPBlock fmpBlock = new FMPBlock(parts);
+
+        if (ctx.getConfig().transform != null) {
+            transform(ctx, ctx.getConfig().transform, fmpBlock);
+        }
+
+        return fmpBlock;
     }
 
     @Override
@@ -81,6 +89,17 @@ public class FMPBlockMover implements BlockMover<FMPBlock> {
         }
 
         syncTileToClient(world, x, y, z);
+    }
+
+    protected void transform(MoveApplyContext ctx, Transform transform, FMPBlock fmpBlock) {
+        for (PartData data : fmpBlock.parts()) {
+            if (data == null || data.nbt == null) continue;
+
+            FMPPartTransforms.transformSide(data.nbt, transform);
+            FMPPartTransforms.transformOrient(data.nbt, transform);
+            FMPPartTransforms.transformMicroblockShape(data.typeId, data.nbt, transform);
+            FMPPartTransforms.clearConnMap(data.nbt);
+        }
     }
 
     private static void refundParts(MoveApplyContext ctx, PartData data) {
