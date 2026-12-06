@@ -1201,7 +1201,7 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
                 // Voids previous dropped items on the same coord
                 boolean sameCoord = (int) Math.floor(item.posX) == x && (int) Math.floor(item.posY) == y && (int) Math.floor(item.posZ) == z;
                 // FMP already removed the part that was dropped once we we got here
-                boolean storeItem = pooledSpec.getBlock() instanceof BlockMultipart || !sameCoord;
+                boolean storeItem = !sameCoord || (Mods.ForgeMultipart.isModLoaded() && pooledSpec.getBlock() instanceof BlockMultipart);
 
                 if (storeItem) {
                     storeDroppedItem(item);
