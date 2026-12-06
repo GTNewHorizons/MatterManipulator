@@ -124,6 +124,33 @@ public class Transform {
         forward = transform(forward, rot);
     }
 
+    /**
+     * Invert this transform
+     */
+    public void invert() {
+        rotation = null;
+
+        Matrix4f flip = new Matrix4f();
+        flip.scale(flipX ? -1 : 1, flipY ? -1 : 1, flipZ ? -1 : 1);
+
+        Matrix4f rot = new Matrix4f().lookAlong(v(forward), v(up));
+        Matrix4f rotPrime = new Matrix4f(rot).invert();
+        Matrix4f prime = new Matrix4f(flip).mul(rotPrime);
+
+        for (ForgeDirection dForward : ForgeDirection.VALID_DIRECTIONS) {
+            forward = dForward;
+
+            for (ForgeDirection dUp : ForgeDirection.VALID_DIRECTIONS) {
+                if (v(dUp).dot(v(dForward)) != 0) continue;
+
+                up = dUp;
+                Matrix4f candidate = getRotation();
+
+                if (prime.equals(candidate, 1e-6f)) return;
+            }
+        }
+    }
+
     @Override
     public String toString() {
         return "Transform [flipX=" + flipX
