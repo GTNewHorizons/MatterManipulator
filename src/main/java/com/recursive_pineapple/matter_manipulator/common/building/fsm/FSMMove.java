@@ -77,7 +77,9 @@ import org.joml.Vector3i;
 import WayofTime.alchemicalWizardry.api.event.TeleposeEvent;
 import codechicken.multipart.BlockMultipart;
 import it.unimi.dsi.fastutil.booleans.BooleanObjectImmutablePair;
+import it.unimi.dsi.fastutil.longs.Long2LongMap;
 import it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap;
+import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.objects.Object2LongMap;
 import it.unimi.dsi.fastutil.objects.Object2LongOpenHashMap;
@@ -121,8 +123,8 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
 
     protected BoundingBoxIterator voxelIterator;
     protected Deque<Move> moves;
-    protected Map<Long, Move> movesTable;
-    protected Map<Long, Long> movesDestTable;
+    protected Long2ObjectMap<Move> movesTable;
+    protected Long2LongMap movesDestTable;
     protected AbstractBuildable buildable;
     protected FSMMoveApplyContext moveContext;
     protected InterceptedWorld interceptedWorldS;
@@ -976,12 +978,12 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
     public static class FSMMoveApplyContext implements MoveApplyContext {
 
         public FSMMove fsmMove;
-        public Map<Long, Move> movesTable;
+        public Long2ObjectMap<Move> movesTable;
         public AbstractBuildable buildable;
         public Move move;
         public boolean fromSrc;
 
-        public FSMMoveApplyContext(FSMMove fsmMove, Map<Long, Move> movesTable, AbstractBuildable buildable, Move move) {
+        public FSMMoveApplyContext(FSMMove fsmMove, Long2ObjectMap<Move> movesTable, AbstractBuildable buildable, Move move) {
             this.fsmMove = fsmMove;
             this.movesTable = movesTable;
             this.buildable = buildable;
