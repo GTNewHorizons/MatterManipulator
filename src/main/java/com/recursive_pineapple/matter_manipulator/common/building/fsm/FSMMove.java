@@ -1279,6 +1279,28 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
 
             boolean hasMultipartSupport = move == null || move.snapshotted() || hasMultipartSupport(this, move.src, move.src, move);
 
+            if (!hasMultipartSupport) {
+                // check if the player is actually permitted to do the move
+                if (
+                    !buildable.isEditable(move.src.getWorld(), move.src.x, move.src.y, move.src.z, false) ||
+                        !buildable.isEditable(move.dest.getWorld(), move.dest.x, move.dest.y, move.dest.z, true)
+                ) {
+                    sendErrorToPlayer(
+                        player,
+                        "mm.info.error.could_not_move_protected_block.new",
+                        move.src.x,
+                        move.src.y,
+                        move.src.z,
+                        source.getChatComponent()
+                    );
+                    shuffledWithoutProgress = 0;
+                    tryRefundMove(move);
+                    movesTable.remove(move.pack);
+                    movesDestTable.remove(move.destPack);
+                    hasMultipartSupport = true;
+                }
+            }
+
             // if this fmp block is missing support, snapshot it then remove it to avoid external disturbance
             if (!hasMultipartSupport) {
                 this.setBlockToAir(x, y, z);
