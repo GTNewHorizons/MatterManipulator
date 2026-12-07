@@ -351,7 +351,9 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
         source = new BlockSpec();
         target = new BlockSpec();
         lastPostMessageTick = getLastWorkingTick();
-        proxiedWorld = state.config.coordA.getWorld() == world ? new ProxiedMoveWorld(world) : new ProxiedWorld(world);
+        proxiedWorld = state.config.coordA.getWorld() == state.config.coordC.getWorld() ?
+            new ProxiedMoveWorld(state.config.coordC.getWorld()) :
+            new ProxiedWorld(state.config.coordC.getWorld());
 
         interceptedWorldS = new InterceptedWorld(state.config.coordA.getWorld());
         interceptedWorldD = new InterceptedWorld(state.config.coordC.getWorld());
@@ -402,7 +404,7 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
         if (firstPass) firstPassRemaining--;
         if (secondPass) secondPassRemaining--;
 
-        if (!move.snapshotted() && world.isAirBlock(s.x, s.y, s.z)) {
+        if (!move.snapshotted() && s.getWorld().isAirBlock(s.x, s.y, s.z)) {
             movesTable.remove(move.pack);
             movesDestTable.remove(move.destPack);
             shuffledWithoutProgress = 0;
@@ -442,7 +444,7 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
         }
 
         // if either block is protected, ignore them completely and print a warning
-        if (!buildable.isEditable(world, s.x, s.y, s.z, false) || !buildable.isEditable(world, d.x, d.y, d.z, true)) {
+        if (!buildable.isEditable(s.getWorld(), s.x, s.y, s.z, false) || !buildable.isEditable(d.getWorld(), d.x, d.y, d.z, true)) {
             sendErrorToPlayer(
                 player,
                 "mm.info.error.could_not_move_protected_block.new",
@@ -459,9 +461,9 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
             return true;
         }
 
-        BlockSpec source = move.snapshotted() ? move.spec : BlockSpec.fromBlock(this.source, world, s.x, s.y, s.z);
+        BlockSpec source = move.snapshotted() ? move.spec : BlockSpec.fromBlock(this.source, s.getWorld(), s.x, s.y, s.z);
 
-        if (source.getBlock().getBlockHardness(world, s.x, s.y, s.z) < 0) {
+        if (source.getBlock().getBlockHardness(s.getWorld(), s.x, s.y, s.z) < 0) {
             sendErrorToPlayer(
                 player,
                 "mm.info.error.could_not_move_invulnerable_block.new",
@@ -478,12 +480,12 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
             return true;
         }
 
-        BlockSpec.fromBlock(target, world, d.x, d.y, d.z);
+        BlockSpec.fromBlock(target, d.getWorld(), d.x, d.y, d.z);
 
         // check if we can remove the existing target block
         boolean canPlace = switch (state.config.removeMode) {
-            case NONE -> target.getBlock().isAir(world, d.x, d.y, d.z);
-            case REPLACEABLE -> target.getBlock().isReplaceable(world, d.x, d.y, d.z);
+            case NONE -> target.getBlock().isAir(d.getWorld(), d.x, d.y, d.z);
+            case REPLACEABLE -> target.getBlock().isReplaceable(d.getWorld(), d.x, d.y, d.z);
             case ALL -> true;
         };
 
@@ -497,7 +499,7 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
             }
         }
 
-        canPlace &= target.getBlock().getBlockHardness(world, d.x, d.y, d.z) >= 0;
+        canPlace &= target.getBlock().getBlockHardness(d.getWorld(), d.x, d.y, d.z) >= 0;
 
         if (!canPlace) {
             sendErrorToPlayer(
@@ -566,7 +568,7 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
         Location s = move.src;
         Location d = move.dest;
 
-        BlockSpec source = move.snapshotted() ? move.spec : BlockSpec.fromBlock(this.source, world, s.x, s.y, s.z);
+        BlockSpec source = move.snapshotted() ? move.spec : BlockSpec.fromBlock(this.source, s.getWorld(), s.x, s.y, s.z);
         if (source.isAir()) {
             movesTable.remove(move.pack);
             movesDestTable.remove(move.destPack);
@@ -574,13 +576,13 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
             return true;
         }
 
-        BlockSpec.fromBlock(target, world, d.x, d.y, d.z);
+        BlockSpec.fromBlock(target, d.getWorld(), d.x, d.y, d.z);
 
         proxiedWorld.airX = d.x;
         proxiedWorld.airY = d.y;
         proxiedWorld.airZ = d.z;
 
-        int sourceMeta = move.snapshotted() ? move.metadata : proxiedWorld.getBlockMetadata(s.x, s.y, s.z);
+        int sourceMeta = move.snapshotted() ? move.metadata : s.getWorld().getBlockMetadata(s.x, s.y, s.z);
 
         // if we can't move the source block then skip it for now
         if (!canStayAt(proxiedWorld, s, d, source.getBlock(), sourceMeta, move) || !hasMultipartSupport(proxiedWorld, s, d, move)) {
@@ -590,14 +592,14 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
         }
 
         // consume eu first before doing anything
-        if (!target.getBlock().isAir(world, d.x, d.y, d.z) && !buildable.tryConsumePower(stack, world, d.x, d.y, d.z, target)) {
+        if (!target.getBlock().isAir(d.getWorld(), d.x, d.y, d.z) && !buildable.tryConsumePower(stack, d.getWorld(), d.x, d.y, d.z, target)) {
             sendErrorToPlayer(player, "mm.info.error.out_of_eu");
             toMove.addFirst(move);
             moveOperation = toMoveAmount;
             return false;
         }
 
-        if (!buildable.tryConsumePower(stack, world, s.x, s.y, s.z, source)) {
+        if (!buildable.tryConsumePower(stack, s.getWorld(), s.x, s.y, s.z, source)) {
             sendErrorToPlayer(player, "mm.info.error.out_of_eu");
             toMove.addFirst(move);
             moveOperation = toMoveAmount;
@@ -605,7 +607,7 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
         }
 
         // remove the existing block if needed
-        if (!target.getBlock().isAir(world, d.x, d.y, d.z)) {
+        if (!target.getBlock().isAir(d.getWorld(), d.x, d.y, d.z)) {
             // we're hot swapping block here, notify the neighbors after the new block is placed
             try {
                 interceptedWorldD.setBlock(d.x, d.y, d.z, Blocks.air, 0, 2);
@@ -638,8 +640,8 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
             }
         }
 
-        buildable.playSound(world, s.x, s.y, s.z, SoundResource.MOB_ENDERMEN_PORTAL);
-        buildable.playSound(world, d.x, d.y, d.z, SoundResource.MOB_ENDERMEN_PORTAL);
+        buildable.playSound(s.getWorld(), s.x, s.y, s.z, SoundResource.MOB_ENDERMEN_PORTAL);
+        buildable.playSound(d.getWorld(), d.x, d.y, d.z, SoundResource.MOB_ENDERMEN_PORTAL);
 
         shuffledMoveWithoutProgress = 0;
         movedAmount++;
@@ -811,7 +813,7 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
                 return true;
             }
         } else {
-            return MultipartAnalysisResult.hasSupportAt(world.getTileEntity(s.x, s.y, s.z), world, d.x, d.y, d.z);
+            return MultipartAnalysisResult.hasSupportAt(s.getWorld().getTileEntity(s.x, s.y, s.z), world, d.x, d.y, d.z);
         }
     }
 
