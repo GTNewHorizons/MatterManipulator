@@ -1,0 +1,6 @@
+# Quantum Uplink
+gt.blockmachines.hatch.mmuplink.me.name=МЭ разъём квантового канала
+gt.blockmachines.hatch.mmuplink.me.tooltip=МЭ разъём квантового канала.\nИзмените поведение подключения ME, щёлкнув ПКМ кусачками.\nОчистите все сохранённые планы и отмените все задания, щёлкнув ПКМ отвёрткой.
+gt.blockmachines.multimachine.mmuplink.name=Квантовый канал манипулятора материи
+gt.blockmachines.multimachine.mmuplink.tooltip.controller_location=Спереди в центре, 5-й слой
+gt.blockmachines.multimachine.mmuplink.tooltip.hatch_location=Любой улучшенный корпус
