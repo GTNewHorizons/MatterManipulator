@@ -11,6 +11,7 @@ import net.minecraft.block.Block;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.OpenGlHelper;
 import net.minecraft.client.renderer.Tessellator;
+import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.init.Blocks;
 import net.minecraft.item.ItemStack;
@@ -271,17 +272,17 @@ public class MMRenderer {
 
         if (isAValid && state.config.coordAOffset != null) {
             GL11.glColor4f(0.15f, 0.6f, 0.75f, 0.75F);
-            drawRulers(player, coordA, false, event.partialTicks);
+            drawRulers(coordA, false, event.partialTicks);
         }
 
         if (isBValid && state.config.coordBOffset != null) {
             GL11.glColor4f(0.15f, 0.6f, 0.75f, 0.75F);
-            drawRulers(player, coordB, false, event.partialTicks);
+            drawRulers(coordB, false, event.partialTicks);
         }
 
         if (isCValid && state.config.coordCOffset != null) {
             GL11.glColor4f(0.15f, 0.6f, 0.75f, 0.75F);
-            drawRulers(player, coordC, false, event.partialTicks);
+            drawRulers(coordC, false, event.partialTicks);
         }
 
         if (isAValid && isBValid) {
@@ -376,25 +377,25 @@ public class MMRenderer {
                 case MARK_CUT_A: {
                     sourceA = new Location(player.worldObj, lookingAt);
                     GL11.glColor4f(0.15f, 0.6f, 0.75f, 0.75F);
-                    drawRulers(player, sourceA, false, event.partialTicks);
+                    drawRulers(sourceA, false, event.partialTicks);
                     break;
                 }
                 case MARK_COPY_B:
                 case MARK_CUT_B: {
                     sourceB = new Location(player.worldObj, lookingAt);
                     GL11.glColor4f(0.15f, 0.6f, 0.75f, 0.75F);
-                    drawRulers(player, sourceB, false, event.partialTicks);
+                    drawRulers(sourceB, false, event.partialTicks);
                     break;
                 }
                 case MARK_PASTE: {
                     paste = new Location(player.worldObj, lookingAt);
                     GL11.glColor4f(0.75f, 0.5f, 0.15f, 0.75F);
-                    drawRulers(player, paste, false, event.partialTicks);
+                    drawRulers(paste, false, event.partialTicks);
                     break;
                 }
                 case MARK_ARRAY: {
                     GL11.glColor4f(0.4f, 0.75f, 0.15f, 0.75F);
-                    drawRulers(player, new Location(player.worldObj, lookingAt), false, event.partialTicks);
+                    drawRulers(new Location(player.worldObj, lookingAt), false, event.partialTicks);
 
                     if (paste != null && paste.isInWorld(player.worldObj)) {
                         state.config.arraySpan = state.config.getArrayMult(player.worldObj, sourceA, sourceB, paste, lookingAt);
@@ -863,7 +864,9 @@ public class MMRenderer {
         return sides;
     }
 
-    private static void drawRulers(EntityPlayer player, Location l, boolean fromSurface, float partialTickTime) {
+    private static void drawRulers(Location l, boolean fromSurface, float partialTickTime) {
+        EntityLivingBase camera = Minecraft.getMinecraft().renderViewEntity;
+
         GL11.glEnable(GL11.GL_BLEND);
         OpenGlHelper.glBlendFunc(770, 771, 1, 0);
         GL11.glLineWidth(2.0F);
@@ -876,9 +879,9 @@ public class MMRenderer {
 
         GL11.glPushMatrix();
 
-        double d0 = player.lastTickPosX + (player.posX - player.lastTickPosX) * (double) partialTickTime;
-        double d1 = player.lastTickPosY + (player.posY - player.lastTickPosY) * (double) partialTickTime;
-        double d2 = player.lastTickPosZ + (player.posZ - player.lastTickPosZ) * (double) partialTickTime;
+        double d0 = camera.lastTickPosX + (camera.posX - camera.lastTickPosX) * (double) partialTickTime;
+        double d1 = camera.lastTickPosY + (camera.posY - camera.lastTickPosY) * (double) partialTickTime;
+        double d2 = camera.lastTickPosZ + (camera.posZ - camera.lastTickPosZ) * (double) partialTickTime;
         GL11.glTranslated(l.x - d0 + 0.5, l.y - d1 + 0.5, l.z - d2 + 0.5);
 
         Tessellator tessellator = Tessellator.instance;
