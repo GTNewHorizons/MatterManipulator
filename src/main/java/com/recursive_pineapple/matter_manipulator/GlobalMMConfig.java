@@ -82,7 +82,7 @@ public class GlobalMMConfig {
             "Such as: getting blocks, analyzing blocks, placing blocks.",
             "Experimental."
         })
-        @Config.DefaultBoolean(false)
+        @Config.DefaultBoolean(true)
         @Config.Name("Use Work Scheduler")
         public static boolean useWorkScheduler;
 

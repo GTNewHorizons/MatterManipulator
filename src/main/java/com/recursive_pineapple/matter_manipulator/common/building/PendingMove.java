@@ -52,6 +52,7 @@ import it.unimi.dsi.fastutil.Pair;
  *
  * @Deprecated see {@link FSMMove}
  */
+@Deprecated
 public class PendingMove extends AbstractBuildable implements IBuildable {
 
     public Deque<Pair<Location, Location>> moves = null;
