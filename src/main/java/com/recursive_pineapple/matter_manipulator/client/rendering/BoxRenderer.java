@@ -6,7 +6,7 @@ import java.util.List;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.OpenGlHelper;
-import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.util.AxisAlignedBB;
 
 import net.minecraftforge.common.util.ForgeDirection;
@@ -55,10 +55,10 @@ public class BoxRenderer {
 
         tes.startDrawing(GL11.GL_QUADS);
 
-        EntityPlayer player = Minecraft.getMinecraft().thePlayer;
-        double d0 = player.lastTickPosX + (player.posX - player.lastTickPosX) * partialTickTime;
-        double d1 = player.lastTickPosY + (player.posY - player.lastTickPosY) * partialTickTime;
-        double d2 = player.lastTickPosZ + (player.posZ - player.lastTickPosZ) * partialTickTime;
+        EntityLivingBase camera = Minecraft.getMinecraft().renderViewEntity;
+        double d0 = camera.lastTickPosX + (camera.posX - camera.lastTickPosX) * partialTickTime;
+        double d1 = camera.lastTickPosY + (camera.posY - camera.lastTickPosY) * partialTickTime;
+        double d2 = camera.lastTickPosZ + (camera.posZ - camera.lastTickPosZ) * partialTickTime;
 
         tes.setTranslation(-d0, -d1, -d2);
     }
