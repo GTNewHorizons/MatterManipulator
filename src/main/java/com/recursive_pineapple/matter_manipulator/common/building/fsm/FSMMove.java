@@ -17,7 +17,9 @@ import net.minecraft.block.BlockBed;
 import net.minecraft.block.BlockDirectional;
 import net.minecraft.block.BlockDoor;
 import net.minecraft.block.BlockDoublePlant;
+import net.minecraft.block.BlockDynamicLiquid;
 import net.minecraft.block.BlockSign;
+import net.minecraft.block.BlockStaticLiquid;
 import net.minecraft.block.BlockTrapDoor;
 import net.minecraft.block.material.Material;
 import net.minecraft.entity.Entity;
@@ -1235,7 +1237,11 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
             worldBuildable.pendingItems.clear();
             worldBuildable.pendingFluids.clear();
 
-            if (block != null && block != Blocks.air) {
+            boolean snapshotLiquid = move != null && !isMoveSnapshotted &&
+                pooledSpec.getBlock() instanceof BlockStaticLiquid &&
+                block instanceof BlockDynamicLiquid;
+
+            if (block != null && block != Blocks.air && !snapshotLiquid) {
                 boolean success = world.setBlock(x, y, z, block, meta, flags & ~1);
                 if (!success) {
                     // Keep capturing block drops
