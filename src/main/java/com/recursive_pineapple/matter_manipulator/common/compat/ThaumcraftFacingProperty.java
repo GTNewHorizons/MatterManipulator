@@ -9,6 +9,8 @@ import java.util.function.Function;
 import java.util.function.ObjIntConsumer;
 import java.util.function.ToIntFunction;
 
+import net.minecraft.block.Block;
+import net.minecraft.init.Blocks;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.world.World;
 
@@ -57,7 +59,7 @@ public class ThaumcraftFacingProperty<T extends TileEntity> extends AbstractDire
             ofSideNum(TileVisRelay.class, t -> t.orientation, (t, side) -> t.orientation = (short) side),
 
             ofSideNum(TileCrystal.class, t -> t.orientation, (t, side) -> t.orientation = (short) side),
-            ofSideNum(TileBellows.class, t -> t.orientation, (t, side) -> t.orientation = (byte) side),
+            ofSideNum(TileBellows.class, t -> t.orientation, ThaumcraftFacingProperty::setBellowsSide),
             ofSideNum(TileJarFillable.class, t -> t.facing, (t, side) -> t.facing = side),
             ofSideNum(TileAlembic.class, t -> t.facing, (t, side) -> t.facing = side),
 
@@ -92,6 +94,21 @@ public class ThaumcraftFacingProperty<T extends TileEntity> extends AbstractDire
         );
     }
 
+    /**
+     * From {@link thaumcraft.common.blocks.BlockWoodenDeviceItem#placeBlockAt}
+     */
+    private static void setBellowsSide(TileBellows bellows, int side) {
+        ForgeDirection dir = ForgeDirection.getOrientation(side);
+        bellows.orientation = (byte) dir.ordinal();
+
+        int xx = bellows.xCoord + dir.offsetX;
+        int yy = bellows.yCoord + dir.offsetY;
+        int zz = bellows.zCoord + dir.offsetZ;
+        Block block = bellows.getWorldObj().getBlock(xx, yy, zz);
+
+        bellows.onVanillaFurnace = block == Blocks.furnace || block == Blocks.lit_furnace;
+    }
+
     @Override
     public ForgeDirection getValue(World world, int x, int y, int z) {
         TileEntity tile = world.getTileEntity(x, y, z);
@@ -110,6 +127,8 @@ public class ThaumcraftFacingProperty<T extends TileEntity> extends AbstractDire
         if (!tileClass.isInstance(tile)) return;
 
         setter.accept(tileClass.cast(tile), dir);
+
         world.markBlockForUpdate(x, y, z);
+        world.notifyBlocksOfNeighborChange(x, y, z, world.getBlock(x, y, z));
     }
 }
