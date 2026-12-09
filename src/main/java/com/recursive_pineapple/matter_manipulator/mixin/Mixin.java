@@ -53,6 +53,11 @@ public enum Mixin implements IMixins {
             .addRequiredMod(Mods.GregTech)
             .setPhase(Phase.LATE)
     ),
+    ChestNeighborNotification(
+        new MixinBuilder("Defer chest neighbor notifications to neighbors")
+            .addCommonMixins("MixinBlockChest")
+            .setPhase(Phase.EARLY)
+    ),
     //
     ;
 
