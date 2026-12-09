@@ -34,7 +34,6 @@ import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 
 import gregtech.api.enums.Materials;
-import gregtech.api.enums.OrePrefixes;
 import gregtech.api.enums.TierEU;
 import gregtech.api.interfaces.IHatchElement;
 import gregtech.api.interfaces.IIconContainer;
@@ -222,8 +221,10 @@ public class MTEMMUplink extends MTEExtendedPowerMultiBlockBase<MTEMMUplink> imp
 
         String hatch = MMItemList.UplinkHatch.get(1).getDisplayName();
 
-        String tooltipKey = "gt.blockmachines.multimachine.mmuplink.tooltip.";
-        String hatchLocation = StatCollector.translateToLocal(tooltipKey + "hatch_location");
+        String hatchLocation = StatCollector.translateToLocalFormatted(
+            "GT5U.MBTT.HatchInfo",
+            AdvancedIridiumPlatedMachineCasing.getLocalizedName()
+        );
 
         tt.addMachineType(getLocalName())
             .addMarkdown(
@@ -232,11 +233,11 @@ public class MTEMMUplink extends MTEExtendedPowerMultiBlockBase<MTEMMUplink> imp
             )
             .addSupportAny()
             .beginStructureBlock(9, 9, 9, true)
-            .addController(StatCollector.translateToLocal(tooltipKey + "controller_location"))
+            .addController(StatCollector.translateToLocal("gt.mbtt.structure.front_center_5th_layer"))
             .addCasing("0-121", AdvancedIridiumPlatedMachineCasing.getLocalizedName(), false)
             .addCasing("24", MatterGenerationCoil.getLocalizedName(), false)
-            .addCasing("20", OrePrefixes.frameGt.getLocalizedNameForItem(Materials.Trinium), false)
-            .addCasing("4", OrePrefixes.frameGt.getLocalizedNameForItem(Materials.NaquadahAlloy), false)
+            .addCasing("20", TRINIUM_FRAMES.getLocalizedName(), false)
+            .addCasing("4", NAQ_ALLOY_FRAMES.getLocalizedName(), false)
             .addCasing("2", RadiantNaquadahAlloyCasing.getLocalizedName(), false)
             .addMiscHatch("0-1", hatch, hatchLocation, 1)
             .addEnergyHatch("1+", hatchLocation, 1)
