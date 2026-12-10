@@ -114,8 +114,9 @@ mm.gui.smart_copy.off=OFF
 mm.info.error.out_of_eu=Matter Manipulator ran out of EU.
 mm.info.error.could_not_place=Could not place %s remaining blocks.
 mm.info.finished_placing=Finished placing blocks.
-mm.info.warning.could_not_find=Could not find item, %d block(s) will be skipped temporarily:
+mm.info.warning.could_not_find=Could not find item, %s block(s) will be skipped temporarily:
 mm.info.warning.of_item=  %s x %s
+mm.info.analyzed=Analyzed %s blocks
 mm.info.placed_remaining=Placed %s blocks (%s remaining)
 mm.info.warning.only_message=Warning at block %s, %s, %s: %s
 mm.info.warning.with_block=Warning at block %s, %s, %s (%s): %s
@@ -189,6 +190,7 @@ mm.info.error.cannot_extract_while_qc_on=Cannot extract or insert items from/int
 mm.info.error.too_many_upgrades=Tried to install too many upgrades: voiding the rest (this is a bug, please report it)
 mm.info.error.could_not_place_blocks=Could not place blocks due to a crash. Check the logs for more info.
 mm.info.missing=%s%s: %s%s%s (%s%s%s missing)
+mm.info.work_pending=Waiting for other builds
 
 mm.direction.down=Down
 mm.direction.east=East
@@ -227,6 +229,7 @@ mm.enum.what.all=all blocks
 mm.chat.item.details.imprint=Imprint: %s
 mm.chat.item.details.imprint.none=None
 mm.chat.item.details.cache_capacity=Cache Capacity: %s
+mm.chat.item.details.tier=Tier: %s
 mm.chat.item.details.hub=Hub
 
 # Transform
@@ -327,3 +330,8 @@ mm.tooltip.moving.cut_b=Cut Coordinate B: %s
 mm.tooltip.exchanging.removable=Removable blocks: %s
 mm.tooltip.exchanging.replacing=Replacing blocks with: %s
 mm.tooltip.cable=Cable: %s
+
+# Quantum Uplink
+gt.blockmachines.hatch.mmuplink.me.name=Quantum Uplink ME Connector Hatch
+gt.blockmachines.hatch.mmuplink.me.tooltip=Quantum Uplink ME connector hatch.\nChange ME connection behavior by right-clicking with wire cutter.\nClear all stored plans and cancel all jobs by right-clicking with a screw driver.
+gt.blockmachines.multimachine.mmuplink.name=Matter Manipulator Quantum Uplink

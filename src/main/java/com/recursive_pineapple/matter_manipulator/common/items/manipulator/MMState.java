@@ -13,6 +13,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Predicate;
 
 import javax.annotation.Nullable;
 
@@ -73,6 +74,13 @@ import com.recursive_pineapple.matter_manipulator.common.building.PendingBlock;
 import com.recursive_pineapple.matter_manipulator.common.building.PortableItemStack;
 import com.recursive_pineapple.matter_manipulator.common.building.SmartCopyIntegration;
 import com.recursive_pineapple.matter_manipulator.common.building.SmartCopyIntegration.SmartCopyAction;
+import com.recursive_pineapple.matter_manipulator.common.building.fsm.FSMAnalysisAnalyzer;
+import com.recursive_pineapple.matter_manipulator.common.building.fsm.FSMAnalyzer;
+import com.recursive_pineapple.matter_manipulator.common.building.fsm.FSMCableAnalyzer;
+import com.recursive_pineapple.matter_manipulator.common.building.fsm.FSMExchangeAnalyzer;
+import com.recursive_pineapple.matter_manipulator.common.building.fsm.FSMGeomAnalyzer;
+import com.recursive_pineapple.matter_manipulator.common.building.fsm.FSMSmartCopyApplyAnalyzer;
+import com.recursive_pineapple.matter_manipulator.common.building.fsm.FSMSmartCopyPostAnalyzer;
 import com.recursive_pineapple.matter_manipulator.common.data.WeightedSpecList;
 import com.recursive_pineapple.matter_manipulator.common.items.MMUpgrades;
 import com.recursive_pineapple.matter_manipulator.common.items.manipulator.ItemMatterManipulator.ManipulatorTier;
@@ -86,8 +94,10 @@ import com.recursive_pineapple.matter_manipulator.common.utils.MMUtils;
 import com.recursive_pineapple.matter_manipulator.common.utils.Mods;
 import com.recursive_pineapple.matter_manipulator.common.utils.Mods.Names;
 
+import org.joml.Vector3f;
 import org.joml.Vector3i;
 
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import it.unimi.dsi.fastutil.objects.ObjectOpenHashSet;
 import tectech.thing.CustomItemList;
 import tectech.thing.metaTileEntity.hatch.MTEHatchDynamoTunnel;
@@ -367,36 +377,105 @@ public class MMState {
     /**
      * Gets the pending blocks for this manipulator.
      * Note: moving uses a special algorithm, so its value returned here should only be used for drawing the hints.
+     *
+     * @Deprecated See {@link FSMAnalyzer}
      */
+    @Deprecated
     public List<PendingBlock> getPendingBlocks(ManipulatorTier tier, World world) {
+        return getPendingBlocks(tier, world, null);
+    }
+
+    /**
+     * @param filter Previews only: skips the blocks outside it.
+     */
+    public List<PendingBlock> getPendingBlocks(ManipulatorTier tier, World world, DistanceFilter filter) {
         return switch (config.placeMode) {
-            case COPYING, MOVING -> getAnalysis(world);
-            case GEOMETRY -> getGeomPendingBlocks(world);
-            case EXCHANGING -> getExchangeBlocks(tier, world);
+            case COPYING, MOVING -> getAnalysis(world, filter);
+            case GEOMETRY -> getGeomPendingBlocks(world, filter);
+            case EXCHANGING -> getExchangeBlocks(tier, world, filter);
             case CABLES -> getCableBlocks(world);
         };
     }
 
-    private List<PendingBlock> getAnalysis(World world) {
+    /** Keeps the blocks within a distance of a point, and counts the ones it skips. */
+    public static class DistanceFilter {
+
+        private final int x, y, z, maxDistance;
+        private final long maxDistance2;
+        public long skipped;
+
+        public DistanceFilter(int x, int y, int z, int maxDistance) {
+            this.x = x;
+            this.y = y;
+            this.z = z;
+            this.maxDistance = maxDistance;
+            this.maxDistance2 = (long) maxDistance * maxDistance;
+        }
+
+        public boolean keep(int bx, int by, int bz) {
+            long dx = bx - x, dy = by - y, dz = bz - z;
+
+            if (dx * dx + dy * dy + dz * dz <= maxDistance2) return true;
+
+            skipped++;
+            return false;
+        }
+    }
+
+    /**
+     * @Deprecated see {@link FSMAnalysisAnalyzer}
+     */
+    @Deprecated
+    private List<PendingBlock> getAnalysis(World world, DistanceFilter filter) {
         Location coordA = config.coordA;
         Location coordB = config.coordB;
         Location coordC = config.coordC;
 
         if (!Location.areCompatible(coordA, coordB, coordC) || !coordA.isInWorld(world)) { return new ArrayList<>(); }
 
+        Transform t = config.placeMode == PlaceMode.COPYING ? getTransform() : null;
+
+        if (t != null) t.cacheRotation();
+
+        Predicate<Vector3i> keepSource = null;
+        Vector3i clipMin = null, clipMax = null;
+
+        if (filter != null && (t == null || config.arraySpan == null)) {
+            Vector3i dest = new Vector3i();
+
+            keepSource = voxel -> {
+                dest.set(voxel).sub(coordA.x, coordA.y, coordA.z);
+                if (t != null) t.apply(dest);
+
+                return filter.keep(dest.x + coordC.x, dest.y + coordC.y, dest.z + coordC.z);
+            };
+
+            int r = filter.maxDistance;
+            Vector3i c1 = toSource(filter.x - r - coordC.x, filter.y - r - coordC.y, filter.z - r - coordC.z, t);
+            Vector3i c2 = toSource(filter.x + r - coordC.x, filter.y + r - coordC.y, filter.z + r - coordC.z, t);
+
+            clipMin = new Vector3i(c1).min(c2)
+                .add(coordA.x, coordA.y, coordA.z)
+                .max(new Vector3i(coordA.x, coordA.y, coordA.z).min(new Vector3i(coordB.x, coordB.y, coordB.z)));
+            clipMax = new Vector3i(c1).max(c2)
+                .add(coordA.x, coordA.y, coordA.z)
+                .min(new Vector3i(coordA.x, coordA.y, coordA.z).max(new Vector3i(coordB.x, coordB.y, coordB.z)));
+
+            Vector3i size = MMUtils.getRegionDeltas(coordA, coordB).absolute().add(1, 1, 1);
+            long looped = (long) Math.max(0, clipMax.x - clipMin.x + 1) * Math.max(0, clipMax.y - clipMin.y + 1) * Math.max(0, clipMax.z - clipMin.z + 1);
+
+            filter.skipped += (long) size.x * size.y * size.z - looped;
+        }
+
         // MOVING's result is only used visually since it has a special build algorithm
         RegionAnalysis analysis = BlockAnalyzer
-            .analyzeRegion(world, coordA, coordB, config.placeMode == PlaceMode.COPYING ? true : false);
+            .analyzeRegion(world, coordA, coordB, config.placeMode == PlaceMode.COPYING, clipMin, clipMax, keepSource);
 
         if (config.placeMode == PlaceMode.COPYING) {
             applySmartCopySubstitutions(world, analysis.blocks, coordA);
         }
 
         if (config.placeMode == PlaceMode.COPYING) {
-            Transform t = getTransform();
-
-            t.cacheRotation();
-
             // apply rotation
             for (PendingBlock block : analysis.blocks) {
                 Vector3i v = t.apply(block.toVec());
@@ -426,6 +505,8 @@ public class MMState {
                     List<PendingBlock> copy = new ArrayList<>(base.size());
 
                     for (PendingBlock original : base) {
+                        if (filter != null && !filter.keep(original.x + d.x, original.y + d.y, original.z + d.z)) continue;
+
                         PendingBlock dup = original.clone();
                         dup.x += d.x;
                         dup.y += d.y;
@@ -455,6 +536,10 @@ public class MMState {
         return analysis.blocks;
     }
 
+    /**
+     * @Deprecated see {@link FSMSmartCopyApplyAnalyzer}
+     */
+    @Deprecated
     private void applySmartCopySubstitutions(World world, List<PendingBlock> blocks, Location coordA) {
         if (GregTech.isModLoaded() && config.replaceCribsWithProxies && hasCap(ItemMatterManipulator.ALLOW_SMART_COPY)) {
             applySmartCopyCribs(world, blocks, coordA);
@@ -469,6 +554,11 @@ public class MMState {
         }
     }
 
+    /**
+     * @Deprecated see
+     *             {@link FSMSmartCopyApplyAnalyzer#applySmartCopyCrib(World, PendingBlock, Location, BlockSpec)}
+     */
+    @Deprecated
     @Optional(Names.GREG_TECH_NH)
     private void applySmartCopyCribs(World world, List<PendingBlock> blocks, Location coordA) {
         ItemStack proxyStack = ItemList.Hatch_CraftingInput_Bus_Slave.get(1L);
@@ -520,7 +610,11 @@ public class MMState {
      * 2. Records a P2PInfo so that PendingBuild can later place a matching P2P tunnel
      * (input side) at the original source location, preserving the patterns there
      * The result is that all pasted copies route patterns through P2P back to the single source interface.
+     *
+     * @Deprecated see
+     *             {@link FSMSmartCopyApplyAnalyzer#applySmartCopyP2P(World, PendingBlock, Location, AEPartData[])}
      */
+    @Deprecated
     @Optional(Names.APPLIED_ENERGISTICS2)
     private void applySmartCopyP2P(World world, List<PendingBlock> blocks, Location coordA) {
         ItemStack p2pIfaceStack = AEApi.instance().definitions().parts().p2PTunnelMEInterface().maybeStack(1).orNull();
@@ -582,6 +676,10 @@ public class MMState {
         }
     }
 
+    /**
+     * @Deprecated see {@link FSMSmartCopyApplyAnalyzer#applyP2PInterfaceCopyMode(AEPartData[])}
+     */
+    @Deprecated
     @Optional(Names.APPLIED_ENERGISTICS2)
     private void applyP2PInterfaceCopyMode(List<PendingBlock> blocks) {
         if (config.p2pInterfaceCopyMode != P2PInterfaceCopyMode.LINK_TO_ORIGINAL) return;
@@ -595,7 +693,11 @@ public class MMState {
     /**
      * AE allows one input per frequency. The new frequency depends only on the old one and the paste position, so
      * analysing the same paste again gives the same result.
+     *
+     * @Deprecated see
+     *             {@link FSMSmartCopyPostAnalyzer#postP2pInputNewFrequency(AEPartData[], LongOpenHashSet, Location, Vector3i)}
      */
+    @Deprecated
     @Optional(Names.APPLIED_ENERGISTICS2)
     private void giveCopiedP2PInputsNewFrequencies(List<PendingBlock> copy, Location dest, Vector3i arrayOffset) {
         if (config.p2pInterfaceCopyMode != P2PInterfaceCopyMode.COPY_PATTERNS) return;
@@ -617,7 +719,7 @@ public class MMState {
         }
     }
 
-    private static long getCopiedFrequency(long original, Location dest, Vector3i arrayOffset) {
+    public static long getCopiedFrequency(long original, Location dest, Vector3i arrayOffset) {
         long freq = Hashing.murmur3_128()
             .newHasher()
             .putLong(original)
@@ -650,30 +752,36 @@ public class MMState {
         return out;
     }
 
-    private static synchronized long nextP2PFrequency() {
+    public static synchronized long nextP2PFrequency() {
         lastP2PFrequency = Math.max(System.currentTimeMillis(), lastP2PFrequency + 1);
         return lastP2PFrequency;
     }
 
     @com.recursive_pineapple.matter_manipulator.asm.Optional(Names.AE2_FLUID_CRAFT)
-    private static ItemStack getFluidP2PInterfaceStack() {
+    public static ItemStack getFluidP2PInterfaceStack() {
         var item = com.glodblock.github.loader.ItemAndBlockHolder.FLUID_INTERFACE_P2P;
         return item != null ? new ItemStack(item) : null;
     }
 
     @com.recursive_pineapple.matter_manipulator.asm.Optional(Names.AE2_FLUID_CRAFT)
-    private static boolean isFluidInterfaceStack(PortableItemStack stack) {
+    public static boolean isFluidInterfaceStack(PortableItemStack stack) {
         var item = com.glodblock.github.loader.ItemAndBlockHolder.FLUID_INTERFACE;
         return item != null && stack != null && stack.item != null && stack.getItem() == item;
     }
 
-    private List<PendingBlock> getExchangeBlocks(ManipulatorTier tier, World world) {
+    /**
+     * @Deprecated see {@link FSMExchangeAnalyzer}
+     */
+    @Deprecated
+    private List<PendingBlock> getExchangeBlocks(ManipulatorTier tier, World world, DistanceFilter filter) {
         Location coordA = config.coordA;
         Location coordB = config.coordB;
 
         if (!Location.areCompatible(coordA, coordB) || !coordA.isInWorld(world)) { return new ArrayList<>(); }
 
         if (config.replaceWhitelist == null || config.replaceWhitelist.specs.isEmpty()) { return new ArrayList<>(); }
+
+        if (config.replaceWith.specs.size() > 1) filter = null;
 
         Vector3i deltas = MMUtils.getRegionDeltas(coordA, coordB);
 
@@ -689,6 +797,8 @@ public class MMState {
             int x = voxel.x;
             int y = voxel.y;
             int z = voxel.z;
+
+            if (filter != null && !filter.keep(x, y, z)) continue;
 
             if (!replacingAir) {
                 if (world.isAirBlock(x, y, z)) continue;
@@ -734,7 +844,7 @@ public class MMState {
     }
 
     @Optional(Names.APPLIED_ENERGISTICS2)
-    private void placingAECable(PendingBlock pendingBlock, ImmutableBlockSpec cable) {
+    public void placingAECable(PendingBlock pendingBlock, ImmutableBlockSpec cable) {
         if (pendingBlock.ae == null) pendingBlock.ae = new AEAnalysisResult();
 
         AEAnalysisResult ae = (AEAnalysisResult) pendingBlock.ae;
@@ -744,6 +854,10 @@ public class MMState {
         ae.mAEParts[ForgeDirection.UNKNOWN.ordinal()] = new AEPartData(((IPartItem) cable.getItem()).createPartFromItemStack(cable.toStack(1)));
     }
 
+    /**
+     * @Deprecated see {@link FSMCableAnalyzer}
+     */
+    @Deprecated
     private List<PendingBlock> getCableBlocks(World world) {
         Location coordA = config.coordA;
         Location coordB = config.coordB;
@@ -825,7 +939,7 @@ public class MMState {
      * Gets every voxel along a cable path, in order. Each voxel is adjacent to the one before it. A voxel may appear
      * more than once if the path crosses itself.
      */
-    static List<Vector3i> getCablePath(List<Vector3i> points) {
+    public static List<Vector3i> getCablePath(List<Vector3i> points) {
         List<Vector3i> path = new ArrayList<>();
 
         path.add(points.get(0));
@@ -842,6 +956,10 @@ public class MMState {
         return path;
     }
 
+    /**
+     * @Deprecated see {@link FSMCableAnalyzer#getOCCable(Vector3i, World, ImmutableBlockSpec)}
+     */
+    @Deprecated
     private void getOCCables(
         Set<Vector3i> voxels,
         List<PendingBlock> out,
@@ -856,6 +974,10 @@ public class MMState {
         }
     }
 
+    /**
+     * @Deprecated see {@link FSMCableAnalyzer#getGTCable(Vector3i, byte, byte, World, ImmutableBlockSpec)}
+     */
+    @Deprecated
     @Optional(Names.GREG_TECH_NH)
     private void getGTCables(List<Vector3i> path, List<PendingBlock> out, Block block, World world, ImmutableBlockSpec cable) {
         if (block instanceof BlockMachines) {
@@ -917,7 +1039,7 @@ public class MMState {
      * Does nothing unless the clicked block is a laser hatch facing the end of the path.
      */
     @Optional(Names.GREG_TECH_NH)
-    private void addCableHatch(World world, Vector3i end, @Nullable Vector3i hatch, Map<Vector3i, Integer> connections, List<PendingBlock> out) {
+    public void addCableHatch(World world, Vector3i end, @Nullable Vector3i hatch, Map<Vector3i, Integer> connections, List<PendingBlock> out) {
         if (hatch == null) return;
 
         if (!(world.getTileEntity(hatch.x, hatch.y, hatch.z) instanceof IGregTechTileEntity igte)) return;
@@ -947,7 +1069,7 @@ public class MMState {
      * @return True if the cable is a laser pipe, including mirrors.
      */
     @Optional(Names.GREG_TECH_NH)
-    private static boolean isLaserPipe(ImmutableBlockSpec cable) {
+    public static boolean isLaserPipe(ImmutableBlockSpec cable) {
         return MMUtils.getIndexSafe(GregTechAPI.METATILEENTITIES, cable.getItemMeta()) instanceof MTEPipeLaser;
     }
 
@@ -962,7 +1084,7 @@ public class MMState {
     }
 
     @Optional(Names.GREG_TECH_NH)
-    private static ImmutableBlockSpec getLaserMirrorSpec() {
+    public static ImmutableBlockSpec getLaserMirrorSpec() {
         ItemStack stack = CustomItemList.LASERpipeSmart.get(1);
 
         return new BlockSpec().setObject(stack.getItem(), stack.getItemDamage());
@@ -971,7 +1093,7 @@ public class MMState {
     /**
      * @return True if the connection flags are perpendicular.
      */
-    private static boolean isTurn(int flags) {
+    public static boolean isTurn(int flags) {
         if (Integer.bitCount(flags) != 2) return false;
 
         // straight lines connect to opposite sides: down/up, north/south, west/east
@@ -980,6 +1102,10 @@ public class MMState {
             flags != (ForgeDirection.WEST.flag | ForgeDirection.EAST.flag);
     }
 
+    /**
+     * @Deprecated see {@link FSMCableAnalyzer#getAECable(Vector3i, World, ImmutableBlockSpec)}
+     */
+    @Deprecated
     @Optional(Names.APPLIED_ENERGISTICS2)
     private void getAECables(Set<Vector3i> voxels, List<PendingBlock> out, Block block, World world, ImmutableBlockSpec cableSpec) {
         if (cableSpec.getItem() instanceof IPartItem partItem) {
@@ -1014,7 +1140,7 @@ public class MMState {
     }
 
     @Optional(Names.APPLIED_ENERGISTICS2)
-    private void clearAECable(PendingBlock pendingBlock) {
+    public void clearAECable(PendingBlock pendingBlock) {
         if (pendingBlock.ae == null) return;
 
         AEAnalysisResult ae = (AEAnalysisResult) pendingBlock.ae;
@@ -1024,7 +1150,11 @@ public class MMState {
         ae.mAEParts[ForgeDirection.UNKNOWN.ordinal()] = null;
     }
 
-    private List<PendingBlock> getGeomPendingBlocks(World world) {
+    /**
+     * @Deprecated see {@link FSMGeomAnalyzer}
+     */
+    @Deprecated
+    private List<PendingBlock> getGeomPendingBlocks(World world, DistanceFilter filter) {
         Location coordA = config.coordA;
         Location coordB = config.coordB;
         Location coordC = config.coordC;
@@ -1057,15 +1187,15 @@ public class MMState {
                 break;
             }
             case CUBE: {
-                iterateCube(pending, minX, minY, minZ, maxX, maxY, maxZ);
+                iterateCube(pending, minX, minY, minZ, maxX, maxY, maxZ, filter);
                 break;
             }
             case SPHERE: {
-                iterateSphere(pending, minX, minY, minZ, maxX, maxY, maxZ);
+                iterateSphere(pending, minX, minY, minZ, maxX, maxY, maxZ, filter);
                 break;
             }
             case CYLINDER: {
-                iterateCylinder(pending, coordA.toVec(), coordB.toVec(), coordC.toVec());
+                iterateCylinder(pending, coordA.toVec(), coordB.toVec(), coordC.toVec(), filter);
                 break;
             }
         }
@@ -1073,6 +1203,10 @@ public class MMState {
         return pending;
     }
 
+    /**
+     * @Deprecated see {@link com.recursive_pineapple.matter_manipulator.common.utils.voxels.LineIterator}
+     */
+    @Deprecated
     private static List<Vector3i> getLineVoxels(int x1, int y1, int z1, int x2, int y2, int z2) {
         List<Vector3i> voxels = new ArrayList<>();
 
@@ -1149,6 +1283,10 @@ public class MMState {
         return voxels;
     }
 
+    /**
+     * @Deprecated see {@link com.recursive_pineapple.matter_manipulator.common.utils.voxels.LineIterator}
+     */
+    @Deprecated
     private void iterateLine(ArrayList<PendingBlock> pending, int x1, int y1, int z1, int x2, int y2, int z2) {
         XSTR rng = new XSTR(config.hashCode());
 
@@ -1157,6 +1295,10 @@ public class MMState {
         }
     }
 
+    /**
+     * @Deprecated see {@link com.recursive_pineapple.matter_manipulator.common.utils.voxels.CubeIterator}
+     */
+    @Deprecated
     private void iterateCube(
         ArrayList<PendingBlock> pending,
         int minX,
@@ -1164,13 +1306,32 @@ public class MMState {
         int minZ,
         int maxX,
         int maxY,
-        int maxZ
+        int maxZ,
+        DistanceFilter filter
     ) {
         XSTR rng = new XSTR(config.hashCode());
 
-        for (int x = minX; x <= maxX; x++) {
-            for (int y = minY; y <= maxY; y++) {
-                for (int z = minZ; z <= maxZ; z++) {
+        int x0 = minX, y0 = minY, z0 = minZ, x1 = maxX, y1 = maxY, z1 = maxZ;
+
+        if (filter != null && hasOneSpecEach(config.corners, config.edges, config.faces, config.volumes)) {
+            int r = filter.maxDistance;
+
+            x0 = Math.max(minX, filter.x - r);
+            y0 = Math.max(minY, filter.y - r);
+            z0 = Math.max(minZ, filter.z - r);
+            x1 = Math.min(maxX, filter.x + r);
+            y1 = Math.min(maxY, filter.y + r);
+            z1 = Math.min(maxZ, filter.z + r);
+
+            long total = (long) (maxX - minX + 1) * (maxY - minY + 1) * (maxZ - minZ + 1);
+            long looped = (long) Math.max(0, x1 - x0 + 1) * Math.max(0, y1 - y0 + 1) * Math.max(0, z1 - z0 + 1);
+
+            filter.skipped += total - looped;
+        }
+
+        for (int x = x0; x <= x1; x++) {
+            for (int y = y0; y <= y1; y++) {
+                for (int z = z0; z <= z1; z++) {
                     int insideCount = 0;
 
                     if (x > minX && x < maxX) insideCount++;
@@ -1185,12 +1346,35 @@ public class MMState {
                         default -> BlockSpec.AIR;
                     };
 
+                    if (filter != null && !filter.keep(x, y, z)) continue;
+
                     pending.add(spec.instantiate(config.coordA.worldId, x, y, z).setOrders(insideCount, insideCount));
                 }
             }
         }
     }
 
+    /** Undoes {@link Transform#apply(Vector3i)}: its matrix is orthogonal, so the inverse of M^T is M. */
+    private static Vector3i toSource(int x, int y, int z, Transform t) {
+        if (t == null) return new Vector3i(x, y, z);
+
+        Vector3f v = new Vector3f(x, y, z).mulDirection(t.getRotation());
+
+        return new Vector3i(Math.round(v.x), Math.round(v.y), Math.round(v.z));
+    }
+
+    private static boolean hasOneSpecEach(WeightedSpecList... lists) {
+        for (WeightedSpecList list : lists) {
+            if (list.specs.size() > 1) return false;
+        }
+
+        return true;
+    }
+
+    /**
+     * @Deprecated see {@link com.recursive_pineapple.matter_manipulator.common.utils.voxels.SphereIterator}
+     */
+    @Deprecated
     private void iterateSphere(
         ArrayList<PendingBlock> pending,
         int minX,
@@ -1198,7 +1382,8 @@ public class MMState {
         int minZ,
         int maxX,
         int maxY,
-        int maxZ
+        int maxZ,
+        DistanceFilter filter
     ) {
         XSTR rng = new XSTR(config.hashCode());
 
@@ -1226,12 +1411,13 @@ public class MMState {
                     // spotless:on
 
                     if (distance <= 1) {
-                        PendingBlock block = config.volumes.get(rng)
-                            .instantiate(config.coordA.worldId, x + minX, y + minY, z + minZ)
-                            .setOrders(1, 1);
+                        ImmutableBlockSpec spec = config.volumes.get(rng);
 
                         present[x + 1][y + 1][z + 1] = true;
-                        pending.add(block);
+
+                        if (filter != null && !filter.keep(x + minX, y + minY, z + minZ)) continue;
+
+                        pending.add(spec.instantiate(config.coordA.worldId, x + minX, y + minY, z + minZ).setOrders(1, 1));
                     }
                 }
             }
@@ -1254,19 +1440,53 @@ public class MMState {
             directions.add(ForgeDirection.SOUTH);
         }
 
-        for (PendingBlock block : pending) {
-            for (ForgeDirection dir : directions) {
-                if (!present[block.x - minX + 1 + dir.offsetX][block.y - minY + 1 + dir.offsetY][block.z - minZ + 1 + dir.offsetZ]) {
-                    block.setBlock(config.faces.get(rng));
-                    block.buildOrder = 0;
-                    block.renderOrder = 0;
-                    break;
+        int next = 0;
+
+        for (int x = 0; x < sx; x++) {
+            for (int y = 0; y < sy; y++) {
+                for (int z = 0; z < sz; z++) {
+                    if (!present[x + 1][y + 1][z + 1]) continue;
+
+                    PendingBlock block = null;
+
+                    if (next < pending.size()) {
+                        PendingBlock candidate = pending.get(next);
+
+                        if (candidate.x == x + minX && candidate.y == y + minY && candidate.z == z + minZ) {
+                            block = candidate;
+                            next++;
+                        }
+                    }
+
+                    for (ForgeDirection dir : directions) {
+                        if (!present[x + 1 + dir.offsetX][y + 1 + dir.offsetY][z + 1 + dir.offsetZ]) {
+                            ImmutableBlockSpec face = config.faces.get(rng);
+
+                            if (block != null) {
+                                block.setBlock(face);
+                                block.buildOrder = 0;
+                                block.renderOrder = 0;
+                            }
+
+                            break;
+                        }
+                    }
                 }
             }
         }
     }
 
-    private void iterateCylinder(ArrayList<PendingBlock> pending, Vector3i coordA, Vector3i coordB, Vector3i coordC) {
+    /**
+     * @Deprecated see {@link com.recursive_pineapple.matter_manipulator.common.utils.voxels.CylinderIterator}
+     */
+    @Deprecated
+    private void iterateCylinder(
+        ArrayList<PendingBlock> pending,
+        Vector3i coordA,
+        Vector3i coordB,
+        Vector3i coordC,
+        DistanceFilter filter
+    ) {
         XSTR rng = new XSTR(config.hashCode());
 
         Vector3i b2 = pinToPlanes(coordA, coordB);
@@ -1335,42 +1555,77 @@ public class MMState {
 
                 if (distance <= 1) {
                     for (int h = 0; h < absH; h++) {
-                        PendingBlock block = config.volumes.get(rng)
-                            .instantiate(config.coordA.worldId, a, h, b)
-                            .setOrders(2, 0);
+                        ImmutableBlockSpec spec = config.volumes.get(rng);
 
                         present[a + 1][h + 1][b + 1] = true;
-                        pending.add(block);
+
+                        // filtered by the final position (see the transform at the end)
+                        if (
+                            filter != null && !filter.keep(
+                                a * vecA.x + b * vecB.x + h * vecH.x + coordA.x,
+                                a * vecA.y + b * vecB.y + h * vecH.y + coordA.y,
+                                a * vecA.z + b * vecB.z + h * vecH.z + coordA.z
+                            )
+                        ) continue;
+
+                        pending.add(spec.instantiate(config.coordA.worldId, a, h, b).setOrders(2, 0));
                     }
                 }
             }
         }
 
-        // check the adjacent blocks for each block and determine whether the block should be a volume, edge, or face
-        for (PendingBlock block : pending) {
-            byte adj = 0;
+        // check the adjacent blocks for each block and determine whether the block should be a volume, edge, or face.
+        int next = 0;
 
-            for (ForgeDirection dir : ForgeDirection.VALID_DIRECTIONS) {
-                if (present[block.x + 1 + dir.offsetX][block.y + 1 + dir.offsetY][block.z + 1 + dir.offsetZ]) {
-                    adj |= dir.flag;
-                }
-            }
+        for (int a = 0; a < absA; a++) {
+            for (int b = 0; b < absB; b++) {
+                for (int h = 0; h < absH; h++) {
+                    if (!present[a + 1][h + 1][b + 1]) continue;
 
-            // I know this looks :ConcerningRead: but this is just an easy way to check which blocks are adjacent to
-            // this one
+                    PendingBlock block = null;
 
-            // if this block is missing an adjacent block, it's not a volume
-            if (adj != 0b111111) {
-                // if this block is missing one of the N/S/E/W blocks, it's an edge (the surface)
-                if ((adj & 0b111100) == 0b111100) {
-                    block.setBlock(config.edges.get(rng));
-                    block.buildOrder = 1;
-                    block.renderOrder = 1;
-                } else {
-                    // otherwise, it's a face (top & bottom)
-                    block.setBlock(config.faces.get(rng));
-                    block.buildOrder = 2;
-                    block.renderOrder = 0;
+                    if (next < pending.size()) {
+                        PendingBlock candidate = pending.get(next);
+
+                        if (candidate.x == a && candidate.y == h && candidate.z == b) {
+                            block = candidate;
+                            next++;
+                        }
+                    }
+
+                    byte adj = 0;
+
+                    for (ForgeDirection dir : ForgeDirection.VALID_DIRECTIONS) {
+                        if (present[a + 1 + dir.offsetX][h + 1 + dir.offsetY][b + 1 + dir.offsetZ]) {
+                            adj |= dir.flag;
+                        }
+                    }
+
+                    // I know this looks :ConcerningRead: but this is just an easy way to check which blocks are adjacent
+                    // to this one
+
+                    // if this block is missing an adjacent block, it's not a volume
+                    if (adj != 0b111111) {
+                        // if this block is missing one of the N/S/E/W blocks, it's an edge (the surface)
+                        if ((adj & 0b111100) == 0b111100) {
+                            ImmutableBlockSpec edge = config.edges.get(rng);
+
+                            if (block != null) {
+                                block.setBlock(edge);
+                                block.buildOrder = 1;
+                                block.renderOrder = 1;
+                            }
+                        } else {
+                            // otherwise, it's a face (top & bottom)
+                            ImmutableBlockSpec face = config.faces.get(rng);
+
+                            if (block != null) {
+                                block.setBlock(face);
+                                block.buildOrder = 2;
+                                block.renderOrder = 0;
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -1442,7 +1697,7 @@ public class MMState {
      * @return The direction from one point to another point on one of its axes, or UNKNOWN if the points are equal or
      *         not on a shared axis.
      */
-    static ForgeDirection getAxisDirection(Vector3i from, Vector3i to) {
+    public static ForgeDirection getAxisDirection(Vector3i from, Vector3i to) {
         int dx = Integer.signum(to.x - from.x), dy = Integer.signum(to.y - from.y), dz = Integer.signum(to.z - from.z);
 
         for (ForgeDirection dir : ForgeDirection.VALID_DIRECTIONS) {

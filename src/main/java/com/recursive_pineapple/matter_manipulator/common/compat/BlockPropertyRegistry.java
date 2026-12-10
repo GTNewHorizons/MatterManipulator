@@ -58,16 +58,17 @@ import gregtech.api.GregTechAPI;
 import gregtech.api.interfaces.metatileentity.IMetaTileEntity;
 import gregtech.api.interfaces.tileentity.IGregTechTileEntity;
 import gregtech.common.blocks.ItemMachines;
+import gregtech.common.tileentities.machines.multi.MTEIndustrialMacerator;
 import gregtech.common.tileentities.machines.outputme.MTEHatchOutputBusME;
 import gregtech.common.tileentities.machines.outputme.MTEHatchOutputME;
 
 import appeng.tile.networking.TileWirelessBase;
-import appeng.util.ReadableNumberConverter;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonNull;
 import com.google.gson.JsonPrimitive;
 import com.gtnewhorizon.gtnhlib.chat.customcomponents.ChatComponentItemName;
+import com.gtnewhorizon.gtnhlib.chat.customcomponents.ChatComponentNumber;
 import com.recursive_pineapple.matter_manipulator.asm.Optional;
 import com.recursive_pineapple.matter_manipulator.common.building.InteropConstants;
 import com.recursive_pineapple.matter_manipulator.common.compat.BooleanProperty.FlagBooleanProperty;
@@ -1156,6 +1157,7 @@ public class BlockPropertyRegistry {
         registerIntrinsicProperty(GregTechAPI.sBlockMachines, new MEHatchCapacityProperty<>(MTEHatchOutputBusME.class));
         registerIntrinsicProperty(GregTechAPI.sBlockMachines, new MEHatchCapacityProperty<>(MTEHatchOutputME.class));
         registerIntrinsicProperty(GregTechAPI.sBlockMachines, new CALImprintProperty());
+        registerIntrinsicProperty(GregTechAPI.sBlockMachines, new MacerationStackTierProperty());
     }
 
     // #endregion
@@ -1262,6 +1264,7 @@ public class BlockPropertyRegistry {
     @Optional(Names.OPEN_COMPUTERS)
     private static void initOpenComputers() {
         registerIntrinsicProperty(InteropConstants.OC_TRANSPOSER.getBlock(), new OpenComputersTransposerFluidTransferRateProperty());
+        registerIntrinsicProperty(InteropConstants.OC_TRANSPOSER.getBlock(), new OpenComputersTransposerTierProperty());
         registerIntrinsicProperty(InteropConstants.OC_MICROCONTROLLER.getBlock(), new OpenComputersMicrocontrollerPartsProperty());
         registerTileEntityInterfaceProperty(
             Rotatable.class,
@@ -1633,8 +1636,7 @@ public class BlockPropertyRegistry {
 
         @Override
         public void getItemDetailsChat(List<IChatComponent> details, JsonElement value) {
-            ReadableNumberConverter nc = ReadableNumberConverter.INSTANCE;
-            details.add(new ChatComponentTranslation("mm.chat.item.details.cache_capacity", nc.toWideReadableForm(value.getAsLong())));
+            details.add(new ChatComponentTranslation("mm.chat.item.details.cache_capacity", new ChatComponentNumber(value.getAsLong())));
         }
     }
 
@@ -1743,6 +1745,53 @@ public class BlockPropertyRegistry {
                     imprint == null ? "mm.chat.item.details.imprint" : new ChatComponentItemName(imprint.imprint.get(1))
                 )
             );
+        }
+    }
+
+    private static class MacerationStackTierProperty extends IntrinsicMTEProperty<MTEIndustrialMacerator> {
+
+        public MacerationStackTierProperty() {
+            super(MTEIndustrialMacerator.class);
+        }
+
+        @Override
+        public String getName() {
+            return "tier";
+        }
+
+        @Override
+        public JsonElement getValue(MTEIndustrialMacerator mte) {
+            NBTTagCompound tag = new NBTTagCompound();
+            mte.setItemNBT(tag);
+            return getValue(tag);
+        }
+
+        @Override
+        public void setValue(MTEIndustrialMacerator mte, JsonElement value) {
+            throw new UnsupportedOperationException("controller tier is fixed and cannot be changed");
+        }
+
+        @Override
+        public JsonElement getValue(NBTTagCompound itemTag) {
+            if (itemTag == null || !itemTag.hasKey(MTEIndustrialMacerator.TIER)) return null;
+
+            return new JsonPrimitive(itemTag.getByte(MTEIndustrialMacerator.TIER));
+        }
+
+        @Override
+        public void setValue(NBTTagCompound itemTag, JsonElement value) {
+            if (value == null) {
+                itemTag.removeTag(MTEIndustrialMacerator.TIER);
+            } else if (value instanceof JsonPrimitive tier) {
+                itemTag.setByte(MTEIndustrialMacerator.TIER, tier.getAsByte());
+            }
+        }
+
+        @Override
+        public void getItemDetailsChat(List<IChatComponent> details, JsonElement value) {
+            int tier = value instanceof JsonPrimitive primitive ? primitive.getAsByte() : 1;
+
+            details.add(new ChatComponentTranslation("mm.chat.item.details.tier", tier));
         }
     }
 
@@ -1928,7 +1977,7 @@ public class BlockPropertyRegistry {
 
         @Override
         public JsonElement getValue(ItemStack stack) {
-            int fluidTransferRate = new TransposerData(stack).fluidTransferRate();
+            long fluidTransferRate = new TransposerData(stack).fluidTransferRate();
             return new JsonPrimitive(fluidTransferRate);
         }
 
@@ -1946,7 +1995,7 @@ public class BlockPropertyRegistry {
         @Override
         public void setValue(ItemStack stack, JsonElement value) {
             NBTTagCompound tag = stack.getTagCompound() != null ? stack.getTagCompound() : new NBTTagCompound();
-            tag.setInteger(TransposerData.FLUID_TRANSFER_RATE(), value.getAsInt());
+            tag.setLong(TransposerData.FLUID_TRANSFER_RATE(), value.getAsLong());
             stack.setTagCompound(tag);
         }
 
@@ -1955,10 +2004,60 @@ public class BlockPropertyRegistry {
             TileEntity te = world.getTileEntity(x, y, z);
 
             if (te instanceof Transposer transposer) {
-                NBTTagCompound tag = new NBTTagCompound();
-                tag.setInteger(TransposerData.FLUID_TRANSFER_RATE(), value.getAsInt());
+                transposer.info().fluidTransferRate_$eq(value.getAsLong());
+            } else {
+                throw new IllegalStateException("expected " + te + " to be a Transposer");
+            }
+        }
+    }
 
-                transposer.info().load(tag);
+    private static class OpenComputersTransposerTierProperty implements IntrinsicProperty {
+
+        @Override
+        public String getName() {
+            return "tier";
+        }
+
+        @Override
+        public boolean hasValue(ItemStack stack) {
+            return InteropConstants.OC_TRANSPOSER.matches(stack);
+        }
+
+        @Override
+        public boolean hasValue(IBlockAccess world, int x, int y, int z) {
+            return world.getTileEntity(x, y, z) instanceof Transposer transposer && transposer.info().tier().isDefined();
+        }
+
+        @Override
+        public JsonElement getValue(ItemStack stack) {
+            scala.Option<String> tier = new TransposerData(stack).tier();
+            return tier.isDefined() ? new JsonPrimitive(tier.get()) : null;
+        }
+
+        @Override
+        public JsonElement getValue(IBlockAccess world, int x, int y, int z) {
+            TileEntity te = world.getTileEntity(x, y, z);
+
+            if (te instanceof Transposer transposer) {
+                return new JsonPrimitive(transposer.info().tier().get());
+            } else {
+                throw new IllegalStateException("expected " + te + " to be a Transposer");
+            }
+        }
+
+        @Override
+        public void setValue(ItemStack stack, JsonElement value) {
+            NBTTagCompound tag = stack.getTagCompound() != null ? stack.getTagCompound() : new NBTTagCompound();
+            tag.setString(TransposerData.TIER(), value.getAsString());
+            stack.setTagCompound(tag);
+        }
+
+        @Override
+        public void setValue(IBlockAccess world, int x, int y, int z, JsonElement value) {
+            TileEntity te = world.getTileEntity(x, y, z);
+
+            if (te instanceof Transposer transposer) {
+                transposer.info().tier_$eq(scala.Option.apply(value.getAsString()));
             } else {
                 throw new IllegalStateException("expected " + te + " to be a Transposer");
             }

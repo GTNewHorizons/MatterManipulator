@@ -409,7 +409,10 @@ public class MMUtils {
      * Gets all blocks contained in a bounding box.
      * This can certainly be improved but I couldn't get the Iterator version to work properly and this doesn't seem to
      * be a big problem.
+     *
+     * @Deprecated see {@link com.recursive_pineapple.matter_manipulator.common.utils.voxels.BoundingBoxIterator}
      */
+    @Deprecated
     public static List<Vector3i> getBlocksInBB(Location l, Vector3i deltas) {
         int minX = Math.min(l.x, l.x + deltas.x);
         int minY = Math.min(l.y, l.y + deltas.y);
@@ -443,7 +446,10 @@ public class MMUtils {
      * @param arraySpan the array repetition counts in each axis
      * @param deltas the region deltas from {@link #getRegionDeltas}
      * @param consumer called with each offset vector; the vector is reused, so callers must not retain references
+     * @Deprecated see
+     *             {@link com.recursive_pineapple.matter_manipulator.common.utils.voxels.ArraySpanOffsetIterator}
      */
+    @Deprecated
     public static void forEachArrayOffset(Vector3i arraySpan, Vector3i deltas, Consumer<Vector3i> consumer) {
         int sx = arraySpan.x;
         int sy = arraySpan.y;
@@ -1606,6 +1612,19 @@ public class MMUtils {
     }
 
     private static final XSTR RNG = new XSTR();
+
+    /** The cross product of two directions, or UNKNOWN when they are on the same axis. */
+    public static ForgeDirection cross(ForgeDirection a, ForgeDirection b) {
+        int x = a.offsetY * b.offsetZ - a.offsetZ * b.offsetY;
+        int y = a.offsetZ * b.offsetX - a.offsetX * b.offsetZ;
+        int z = a.offsetX * b.offsetY - a.offsetY * b.offsetX;
+
+        for (ForgeDirection dir : ForgeDirection.VALID_DIRECTIONS) {
+            if (dir.offsetX == x && dir.offsetY == y && dir.offsetZ == z) return dir;
+        }
+
+        return ForgeDirection.UNKNOWN;
+    }
 
     public static Item getItemFromBlock(Block block, int metadata) {
         if (block == null) block = Blocks.air;

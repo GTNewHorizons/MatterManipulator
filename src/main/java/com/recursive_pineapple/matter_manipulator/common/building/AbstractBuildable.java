@@ -13,6 +13,7 @@ import java.util.function.BooleanSupplier;
 import net.minecraft.block.Block;
 import net.minecraft.block.material.Material;
 import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.init.Blocks;
 import net.minecraft.inventory.IInventory;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
@@ -77,7 +78,7 @@ import it.unimi.dsi.fastutil.Pair;
 /**
  * Handles all generic manipulator building logic.
  */
-public abstract class AbstractBuildable extends MMInventory implements IBuildable {
+public class AbstractBuildable extends MMInventory {
 
     private static final double[] SQUARE_ROOTS = new double[1000];
 
@@ -133,7 +134,18 @@ public abstract class AbstractBuildable extends MMInventory implements IBuildabl
      * Removes a block and stores its items in this object. Items & fluids must delivered by calling
      * {@link #actuallyGivePlayerStuff()} or they will be deleted.
      */
-    protected void removeBlock(World world, int x, int y, int z, ImmutableBlockSpec existing) {
+    public void removeBlock(World world, int x, int y, int z, ImmutableBlockSpec existing) {
+        removeBlock(world, x, y, z, existing, true);
+    }
+
+    /**
+     * @param notifyNeighbors When false, neighbours are not told that the block is gone. Use this when another block
+     *        is placed here right after (which notifies them), so things attached to this block (torches,
+     *        wires, ...) don't pop off in between. The caller must notify them if nothing gets placed.
+     */
+    public void removeBlock(World world, int x, int y, int z, ImmutableBlockSpec existing, boolean notifyNeighbors) {
+        int removeFlags = notifyNeighbors ? 3 : 2;
+
         Block block = existing.getBlock();
         int meta = existing.getBlockMeta();
 
@@ -157,7 +169,7 @@ public abstract class AbstractBuildable extends MMInventory implements IBuildabl
                 BlockCaptureDrops.captureDrops(world);
                 // Because GT uses this to call MTE.onRemoval() :doom:
                 block.getDrops(world, x, y, z, meta, 0);
-                world.setBlockToAir(x, y, z);
+                world.setBlock(x, y, z, Blocks.air, 0, removeFlags);
             } finally {
                 BlockCaptureDrops.stopCapturingDrops(world);
             }
@@ -205,7 +217,7 @@ public abstract class AbstractBuildable extends MMInventory implements IBuildabl
         try {
             BlockCaptureDrops.captureDrops(world);
 
-            world.setBlockToAir(x, y, z);
+            world.setBlock(x, y, z, Blocks.air, 0, removeFlags);
         } finally {
             givePlayerItems(BlockCaptureDrops.stopCapturingDrops(world).toArray(new ItemStack[0]));
         }
@@ -409,7 +421,7 @@ public abstract class AbstractBuildable extends MMInventory implements IBuildabl
      * This mechanism finds the centre point for all played sounds of the same type and makes a single sound event so
      * that several aren't played in the same tick.
      */
-    protected void playSound(World world, int x, int y, int z, SoundResource sound) {
+    public void playSound(World world, int x, int y, int z, SoundResource sound) {
         Pair<SoundResource, World> pair = Pair.of(sound, world);
 
         SoundInfo info = pendingSounds.computeIfAbsent(pair, ignored -> new SoundInfo());
@@ -420,7 +432,7 @@ public abstract class AbstractBuildable extends MMInventory implements IBuildabl
         info.sumZ += z;
     }
 
-    protected void playSounds() {
+    public void playSounds() {
         pendingSounds.forEach((pair, info) -> {
             int avgX = (int) (info.sumX / info.eventCount);
             int avgY = (int) (info.sumY / info.eventCount);
@@ -436,7 +448,7 @@ public abstract class AbstractBuildable extends MMInventory implements IBuildabl
     /**
      * Checks if a block can be edited.
      */
-    protected boolean isEditable(World world, int x, int y, int z, boolean isPlacement) {
+    public boolean isEditable(World world, int x, int y, int z, boolean isPlacement) {
         boolean isBlocked;
         if (isPlacement) {
             BooleanSupplier postPlaceEvent = () -> ForgeEventFactory.onPlayerBlockPlace(

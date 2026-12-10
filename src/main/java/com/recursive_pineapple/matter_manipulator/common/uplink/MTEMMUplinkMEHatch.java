@@ -33,6 +33,7 @@ import gregtech.api.interfaces.metatileentity.IMetaTileEntity;
 import gregtech.api.interfaces.tileentity.IGregTechTileEntity;
 import gregtech.api.metatileentity.implementations.MTEHatch;
 import gregtech.api.render.TextureFactory;
+import gregtech.api.util.GTSplit;
 
 import appeng.api.AEApi;
 import appeng.api.config.Actionable;
@@ -68,6 +69,8 @@ import com.google.common.collect.ImmutableSet;
 import com.recursive_pineapple.matter_manipulator.common.items.MMItemList;
 import com.recursive_pineapple.matter_manipulator.common.utils.MMUtils;
 
+@IMetaTileEntity.SkipGenerateName
+@IMetaTileEntity.SkipGenerateDescription
 public class MTEMMUplinkMEHatch extends MTEHatch implements IGridProxyable, IPowerChannelState, ICraftingProvider, ICraftingRequester {
 
     protected BaseActionSource requestSource = null;
@@ -82,19 +85,13 @@ public class MTEMMUplinkMEHatch extends MTEHatch implements IGridProxyable, IPow
      */
     private List<ItemStack> pendingCraft;
 
-    public MTEMMUplinkMEHatch(int aID, String aName, String aNameRegional) {
-        super(
-            aID,
-            aName,
-            aNameRegional,
-            8,
-            0,
-            new String[] {
-                "Quantum Uplink ME connector hatch.",
-                "Change ME connection behavior by right-clicking with wire cutter.",
-                "Clear all stored plans and cancel all jobs by right-clicking with a screw driver."
-            }
-        );
+    public MTEMMUplinkMEHatch(int aID, String aName) {
+        super(aID, aName, null, 8, 0, new String[0]);
+    }
+
+    @Override
+    public String[] getDescription() {
+        return GTSplit.splitLocalized("gt.blockmachines.hatch.mmuplink.me.tooltip");
     }
 
     public MTEMMUplinkMEHatch(MTEMMUplinkMEHatch prototype) {
