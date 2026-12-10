@@ -161,7 +161,7 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
     protected int moveOperation = -1;
     protected int shuffledWithoutProgress;
     protected int shuffledMoveWithoutProgress;
-    protected boolean moveUnsupported;
+    protected boolean moveOnOverlapping;
 
     protected int moveOffsetX, moveOffsetY, moveOffsetZ;
     protected int srcMinX, srcMinY, srcMinZ, srcMaxX, srcMaxY, srcMaxZ;
@@ -517,11 +517,11 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
         };
 
         if (!canPlace && movesTable.containsKey(packedCoord)) {
-            if (!moveUnsupported || !isAttached(movesTable.get(packedCoord))) {
+            if (!moveOnOverlapping) {
                 moves.addLast(move);
                 shuffledWithoutProgress++;
                 return true;
-            } else if (moveUnsupported) {
+            } else {
                 canPlace = true;
             }
         }
@@ -564,8 +564,8 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
         ) {
             if (!moves.isEmpty() && toMove.isEmpty() && shuffledWithoutProgress >= moves.size()) {
                 shuffledWithoutProgress = 0;
-                if (!moveUnsupported) {
-                    moveUnsupported = true;
+                if (!moveOnOverlapping) {
+                    moveOnOverlapping = true;
                 } else {
                     sendErrorToPlayer(
                         player,
@@ -698,8 +698,8 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
             shuffledMoveWithoutProgress = 0;
             shuffledWithoutProgress = 0;
 
-            if (!moveUnsupported) {
-                moveUnsupported = true;
+            if (!moveOnOverlapping) {
+                moveOnOverlapping = true;
             } else {
                 sendErrorToPlayer(
                     player,
