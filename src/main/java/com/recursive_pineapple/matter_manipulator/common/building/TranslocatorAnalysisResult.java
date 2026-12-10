@@ -2,12 +2,14 @@ package com.recursive_pineapple.matter_manipulator.common.building;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Predicate;
 
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.ChatComponentTranslation;
 import net.minecraft.util.IChatComponent;
+import net.minecraft.world.World;
 
 import net.minecraftforge.common.util.ForgeDirection;
 
@@ -70,29 +72,11 @@ public class TranslocatorAnalysisResult implements ITileAnalysisIntegration {
     @Override
     public boolean apply(IBlockApplyContext ctx) {
         if (!(ctx.getTileEntity() instanceof TileItemTranslocator existing)) return false;
-        TileItemTranslocator replacement = createTile(ctx);
-        for (ForgeDirection side : ForgeDirection.VALID_DIRECTIONS) {
-            if (
-                replacement.attachments[side.ordinal()] != null &&
-                    (!ctx.getWorld()
-                        .blockExists(
-                            ctx.getX() + side.offsetX,
-                            ctx.getY() + side.offsetY,
-                            ctx.getZ() + side.offsetZ
-                        ) ||
-                        !Translocator.blockTranslocator.canExistOnSide(
-                            ctx.getWorld(),
-                            ctx.getX(),
-                            ctx.getY(),
-                            ctx.getZ(),
-                            side.ordinal(),
-                            0
-                        ))
-            ) {
-                ctx.warn(new ChatComponentTranslation("mm.info.warning.translocator_support"));
-                return false;
-            }
+        if (!hasSupport(ctx.getWorld(), ctx.getX(), ctx.getY(), ctx.getZ())) {
+            ctx.warn(new ChatComponentTranslation("mm.info.warning.translocator_support"));
+            return false;
         }
+        TileItemTranslocator replacement = createTile(ctx);
         if (!ctx.tryReplaceItems(getRequiredItems(), getDrops(existing))) {
             ctx.warn(new ChatComponentTranslation("mm.info.warning.missing_components"));
             return false;
@@ -107,6 +91,20 @@ public class TranslocatorAnalysisResult implements ITileAnalysisIntegration {
                 ctx.getZ(),
                 ctx.getWorld().getBlock(ctx.getX(), ctx.getY(), ctx.getZ())
             );
+        return true;
+    }
+
+    public boolean hasSupport(World world, int x, int y, int z) {
+        return hasSupport(
+            side -> world.blockExists(x + side.offsetX, y + side.offsetY, z + side.offsetZ) &&
+                Translocator.blockTranslocator.canExistOnSide(world, x, y, z, side.ordinal(), 0)
+        );
+    }
+
+    boolean hasSupport(Predicate<ForgeDirection> supported) {
+        for (ForgeDirection side : ForgeDirection.VALID_DIRECTIONS) {
+            if (data.hasKey("atmt" + side.ordinal()) && !supported.test(side)) return false;
+        }
         return true;
     }
 

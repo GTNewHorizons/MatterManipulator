@@ -87,7 +87,7 @@ public class BlockAnalyzer {
 
             BlockSpec spec = BlockSpec.fromBlock(null, world, voxel.x, voxel.y, voxel.z);
 
-            if (spec.skipWhenCopying()) {
+            if (InteropConstants.skipWhenCopying(world.getBlock(voxel.x, voxel.y, voxel.z), world.getBlockMetadata(voxel.x, voxel.y, voxel.z))) {
                 continue;
             }
 

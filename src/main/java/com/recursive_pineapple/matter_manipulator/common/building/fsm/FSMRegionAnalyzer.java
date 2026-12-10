@@ -98,7 +98,14 @@ public class FSMRegionAnalyzer extends FSM<FSMRegionAnalyzer.State, FSMRegionAna
 
         BlockSpec spec = BlockSpec.fromBlock(null, world, voxel.x, voxel.y, voxel.z);
 
-        if (spec.skipWhenCopying()) { return true; }
+        if (
+            com.recursive_pineapple.matter_manipulator.common.building.InteropConstants.skipWhenCopying(
+                world.getBlock(voxel.x, voxel.y, voxel.z),
+                world.getBlockMetadata(voxel.x, voxel.y, voxel.z)
+            )
+        ) {
+            return true;
+        }
 
         PendingBlock pending = spec.instantiate(world, voxel.x, voxel.y, voxel.z);
 

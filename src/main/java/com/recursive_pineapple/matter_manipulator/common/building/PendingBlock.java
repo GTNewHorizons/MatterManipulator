@@ -344,6 +344,11 @@ public class PendingBlock extends Location {
         p.put(prop, dir.name().toLowerCase());
     }
 
+    @Optional(Names.TRANSLOCATORS)
+    public boolean hasTranslocatorSupport(World world) {
+        return translocator == null || ((TranslocatorAnalysisResult) translocator).hasSupport(world, x, y, z);
+    }
+
     public boolean apply(IBlockApplyContext context, World world) {
         class RefCell {
 

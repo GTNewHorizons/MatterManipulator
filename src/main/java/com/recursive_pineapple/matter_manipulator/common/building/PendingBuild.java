@@ -356,6 +356,11 @@ public class PendingBuild extends AbstractBuildable implements IBuildable {
                 break;
             }
 
+            if (pending.translocator != null && !pending.hasTranslocatorSupport(world)) {
+                sendWarningToPlayer(player, "mm.info.warning.translocator_support");
+                continue;
+            }
+
             // When swapping blocks, only notify the neighbours once the new block is in place, so that things
             // attached to the old block (torches, wires, ...) don't pop off because they briefly see air
             boolean replacing = !existing.isAir() && !pending.spec.isAir();

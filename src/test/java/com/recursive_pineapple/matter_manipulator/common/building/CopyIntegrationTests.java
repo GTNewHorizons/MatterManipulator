@@ -34,6 +34,16 @@ import it.unimi.dsi.fastutil.booleans.BooleanObjectImmutablePair;
 class CopyIntegrationTests {
 
     @Test
+    void allCopiedAttachmentsRequireSupport() {
+        TranslocatorAnalysisResult result = new TranslocatorAnalysisResult();
+        result.data = new NBTTagCompound();
+        result.data.setTag("atmt2", new NBTTagCompound());
+        result.data.setTag("atmt5", new NBTTagCompound());
+        assertFalse(result.hasSupport(side -> side != ForgeDirection.EAST));
+        assertTrue(result.hasSupport(side -> side == ForgeDirection.NORTH || side == ForgeDirection.EAST));
+    }
+
+    @Test
     void newTranslocatorPlanLeavesOneBaseItemToNormalBlockPlacement() {
         Item base = new Item();
         Item modifier = new Item();
