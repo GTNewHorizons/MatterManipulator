@@ -806,17 +806,17 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
         if (block instanceof BlockTorch) {
             String sideText = spec.getProperty(CopyableProperty.FACING);
             if (sideText == null) return false;
-            ForgeDirection side = ForgeDirection.valueOf(sideText.toUpperCase());
+            ForgeDirection side = ForgeDirection.valueOf(sideText.toUpperCase()).getOpposite();
 
             if (side == ForgeDirection.UP) {
                 if (
-                    World.doesBlockHaveSolidTopSurface(world, x, y - 1, z) || !world.getBlock(x, y - 1, z).canPlaceTorchOnTop(world, x, y, z)
+                    !World.doesBlockHaveSolidTopSurface(world, x, y - 1, z) && !world.getBlock(x, y - 1, z).canPlaceTorchOnTop(world, x, y, z)
                 ) return false;
             } else {
                 int[] offset = {
                     side.offsetX, side.offsetY, side.offsetZ
                 };
-                if (!world.isSideSolid(x + offset[0], y + offset[1], z + offset[2], side)) return false;
+                if (!world.isSideSolid(x - offset[0], y - offset[1], z - offset[2], side)) return false;
             }
         }
 
