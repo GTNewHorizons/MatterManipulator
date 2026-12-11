@@ -14,14 +14,17 @@ import java.util.Map;
 import net.minecraft.block.Block;
 import net.minecraft.block.BlockBasePressurePlate;
 import net.minecraft.block.BlockBed;
+import net.minecraft.block.BlockButton;
 import net.minecraft.block.BlockDirectional;
 import net.minecraft.block.BlockDoor;
 import net.minecraft.block.BlockDoublePlant;
 import net.minecraft.block.BlockDynamicLiquid;
+import net.minecraft.block.BlockLever;
 import net.minecraft.block.BlockSign;
 import net.minecraft.block.BlockStaticLiquid;
 import net.minecraft.block.BlockTorch;
 import net.minecraft.block.BlockTrapDoor;
+import net.minecraft.block.BlockTripWireHook;
 import net.minecraft.block.material.Material;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.item.EntityItem;
@@ -53,6 +56,7 @@ import com.recursive_pineapple.matter_manipulator.MMMod;
 import com.recursive_pineapple.matter_manipulator.asm.Optional;
 import com.recursive_pineapple.matter_manipulator.common.building.AbstractBuildable;
 import com.recursive_pineapple.matter_manipulator.common.building.BlockSpec;
+import com.recursive_pineapple.matter_manipulator.common.building.CopyableProperty;
 import com.recursive_pineapple.matter_manipulator.common.building.MultipartAnalysisResult;
 import com.recursive_pineapple.matter_manipulator.common.building.PendingBlock;
 import com.recursive_pineapple.matter_manipulator.common.building.ProxiedWorld;
@@ -591,7 +595,7 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
         int sourceMeta = move.snapshotted() ? move.metadata : s.getWorld().getBlockMetadata(s.x, s.y, s.z);
 
         // if we can't move the source block then skip it for now
-        if (!canStayAt(proxiedWorld, s, d, source.getBlock(), sourceMeta, move) || !hasMultipartSupport(proxiedWorld, s, d, move)) {
+        if (!canStayAt(proxiedWorld, d.x, d.y, d.z, source.getBlock(), sourceMeta, source) || !hasMultipartSupport(proxiedWorld, s, d, move)) {
             toMove.addLast(move);
             shuffledMoveWithoutProgress++;
             return true;
@@ -781,44 +785,56 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
     }
 
     /** Whether the source block can be at the destination. */
-    protected static boolean canStayAt(World world, Location s, Location d, Block block, int meta, Move move) {
+    protected static boolean canStayAt(World world, int x, int y, int z, Block block, int meta, BlockSpec spec) {
         // an upper half only fits on its lower half, which canPlaceBlockAt never accepts
         if (isTwoHigh(block)) {
-            if ((meta & 8) != 0) return world.getBlock(d.x, d.y - 1, d.z) == block;
+            if ((meta & 8) != 0) return world.getBlock(x, y - 1, z) == block;
         }
 
-        if (block instanceof BlockSign && !canPlaceSignAt(block, meta, world, d.x, d.y, d.z)) return false;
-        if (block instanceof BlockTorch && !canPlaceTorchAt(block, meta, world, d.x, d.y, d.z)) return false;
+        if (block instanceof BlockSign) {
+            if (block == Blocks.standing_sign && !world.getBlock(x, y - 1, z).getMaterial().isSolid()) return false;
+            if (block == Blocks.wall_sign) {
+                String sideText = spec.getProperty(CopyableProperty.FACING);
+                if (sideText == null) return false;
+                ForgeDirection side = ForgeDirection.valueOf(sideText.toUpperCase());
 
-        return block.canPlaceBlockAt(world, d.x, d.y, d.z);
-    }
-
-    protected static boolean canPlaceSignAt(Block block, int meta, World world, int x, int y, int z) {
-        if (block == Blocks.standing_sign) {
-            if (world.getBlock(x, y - 1, z).getMaterial().isSolid()) { return true; }
-        } else {
-            if (meta == 2 && world.getBlock(x, y, z + 1).getMaterial().isSolid()) { return true; }
-
-            if (meta == 3 && world.getBlock(x, y, z - 1).getMaterial().isSolid()) { return true; }
-
-            if (meta == 4 && world.getBlock(x + 1, y, z).getMaterial().isSolid()) { return true; }
-
-            if (meta == 5 && world.getBlock(x - 1, y, z).getMaterial().isSolid()) { return true; }
+                int[] offset = {
+                    side.offsetX, side.offsetY, side.offsetZ
+                };
+                if (!world.getBlock(x - offset[0], y - offset[1], z - offset[2]).getMaterial().isSolid()) return false;
+            }
         }
 
-        return false;
-    }
+        if (block instanceof BlockTorch) {
+            String sideText = spec.getProperty(CopyableProperty.FACING);
+            if (sideText == null) return false;
+            ForgeDirection side = ForgeDirection.valueOf(sideText.toUpperCase());
 
-    protected static boolean canPlaceTorchAt(Block block, int meta, World world, int x, int y, int z) {
-        if (meta == 5) {
-            if (World.doesBlockHaveSolidTopSurface(world, x, y - 1, z)) return true;
-            return world.getBlock(x, y - 1, z).canPlaceTorchOnTop(world, x, y, z);
+            if (side == ForgeDirection.UP) {
+                if (
+                    World.doesBlockHaveSolidTopSurface(world, x, y - 1, z) || !world.getBlock(x, y - 1, z).canPlaceTorchOnTop(world, x, y, z)
+                ) return false;
+            } else {
+                int[] offset = {
+                    side.offsetX, side.offsetY, side.offsetZ
+                };
+                if (!world.isSideSolid(x + offset[0], y + offset[1], z + offset[2], side)) return false;
+            }
         }
-        if (meta == 4) return world.isSideSolid(x, y, z + 1, ForgeDirection.NORTH);
-        if (meta == 3) return world.isSideSolid(x, y, z - 1, ForgeDirection.SOUTH);
-        if (meta == 2) return world.isSideSolid(x + 1, y, z, ForgeDirection.WEST);
-        if (meta == 1) return world.isSideSolid(x - 1, y, z, ForgeDirection.EAST);
-        return false;
+
+        if (
+            block instanceof BlockLever || block instanceof BlockButton ||
+                block instanceof BlockTripWireHook ||
+                block instanceof BlockTrapDoor
+        ) {
+            String sideText = spec.getProperty(CopyableProperty.FACING);
+            if (sideText == null) return false;
+            ForgeDirection side = ForgeDirection.valueOf(sideText.toUpperCase());
+            if (!(block instanceof BlockTrapDoor)) side = side.getOpposite();
+            if (!block.canPlaceBlockOnSide(world, x, y, z, side.ordinal())) return false;
+        }
+
+        return block.canPlaceBlockAt(world, x, y, z);
     }
 
     /** Wires and gates drop themselves on the next block update when the block they sit on is missing. */
