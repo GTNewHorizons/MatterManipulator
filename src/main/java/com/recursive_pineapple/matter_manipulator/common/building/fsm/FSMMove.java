@@ -18,10 +18,8 @@ import net.minecraft.block.BlockButton;
 import net.minecraft.block.BlockDirectional;
 import net.minecraft.block.BlockDoor;
 import net.minecraft.block.BlockDoublePlant;
-import net.minecraft.block.BlockDynamicLiquid;
 import net.minecraft.block.BlockLever;
 import net.minecraft.block.BlockSign;
-import net.minecraft.block.BlockStaticLiquid;
 import net.minecraft.block.BlockTorch;
 import net.minecraft.block.BlockTrapDoor;
 import net.minecraft.block.BlockTripWireHook;
@@ -365,8 +363,8 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
             new ProxiedMoveWorld(state.config.coordC.getWorld()) :
             new ProxiedWorld(state.config.coordC.getWorld());
 
-        interceptedWorldS = new InterceptedWorld(state.config.coordA.getWorld());
-        interceptedWorldD = new InterceptedWorld(state.config.coordC.getWorld());
+        interceptedWorldS = new InterceptedWorld(state.config.coordA.getWorld(), true);
+        interceptedWorldD = new InterceptedWorld(state.config.coordC.getWorld(), false);
 
         resetBudget();
 
@@ -1150,11 +1148,12 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
     protected class InterceptedWorld extends World {
 
         protected final World world;
+        protected final boolean isSource;
         protected BlockSpec pooledSpec = new BlockSpec();
         protected AbstractBuildable worldBuildable = new AbstractBuildable(player, state, tier);
         protected FSMMoveApplyContext worldMoveContext = new FSMMoveApplyContext(FSMMove.this, movesTable, worldBuildable, null);
 
-        public InterceptedWorld(World world) {
+        public InterceptedWorld(World world, boolean isSource) {
             super(new ISaveHandler() {
 
                 @Override
@@ -1202,6 +1201,7 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
 
             this.rand = new XSTR();
             this.world = world;
+            this.isSource = isSource;
             this.chunkProvider = world.getChunkProvider();
         }
 
@@ -1268,11 +1268,7 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
             worldBuildable.pendingItems.clear();
             worldBuildable.pendingFluids.clear();
 
-            boolean snapshotLiquid = move != null && !isMoveSnapshotted &&
-                pooledSpec.getBlock() instanceof BlockStaticLiquid &&
-                block instanceof BlockDynamicLiquid;
-
-            if (block != null && block != Blocks.air && !snapshotLiquid) {
+            if (block != null && block != Blocks.air && !(move != null && !isMoveSnapshotted)) {
                 boolean success = world.setBlock(x, y, z, block, meta, flags & ~1);
                 if (!success) {
                     // Keep capturing block drops
