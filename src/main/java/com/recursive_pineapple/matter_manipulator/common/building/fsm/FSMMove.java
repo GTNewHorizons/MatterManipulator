@@ -20,6 +20,7 @@ import net.minecraft.block.BlockDoublePlant;
 import net.minecraft.block.BlockDynamicLiquid;
 import net.minecraft.block.BlockSign;
 import net.minecraft.block.BlockStaticLiquid;
+import net.minecraft.block.BlockTorch;
 import net.minecraft.block.BlockTrapDoor;
 import net.minecraft.block.material.Material;
 import net.minecraft.entity.Entity;
@@ -43,6 +44,7 @@ import net.minecraft.world.storage.ISaveHandler;
 import net.minecraft.world.storage.WorldInfo;
 
 import net.minecraftforge.common.MinecraftForge;
+import net.minecraftforge.common.util.ForgeDirection;
 
 import com.gtnewhorizon.gtnhlib.chat.customcomponents.ChatComponentNumber;
 import com.gtnewhorizon.gtnhlib.util.CoordinatePacker;
@@ -786,6 +788,7 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
         }
 
         if (block instanceof BlockSign && !canPlaceSignAt(block, meta, world, d.x, d.y, d.z)) return false;
+        if (block instanceof BlockTorch && !canPlaceTorchAt(block, meta, world, d.x, d.y, d.z)) return false;
 
         return block.canPlaceBlockAt(world, d.x, d.y, d.z);
     }
@@ -803,6 +806,18 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
             if (meta == 5 && world.getBlock(x - 1, y, z).getMaterial().isSolid()) { return true; }
         }
 
+        return false;
+    }
+
+    protected static boolean canPlaceTorchAt(Block block, int meta, World world, int x, int y, int z) {
+        if (meta == 5) {
+            if (World.doesBlockHaveSolidTopSurface(world, x, y - 1, z)) return true;
+            return world.getBlock(x, y - 1, z).canPlaceTorchOnTop(world, x, y, z);
+        }
+        if (meta == 4) return world.isSideSolid(x, y, z + 1, ForgeDirection.NORTH);
+        if (meta == 3) return world.isSideSolid(x, y, z - 1, ForgeDirection.SOUTH);
+        if (meta == 2) return world.isSideSolid(x + 1, y, z, ForgeDirection.WEST);
+        if (meta == 1) return world.isSideSolid(x - 1, y, z, ForgeDirection.EAST);
         return false;
     }
 
