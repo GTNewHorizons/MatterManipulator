@@ -52,9 +52,6 @@ public class InteropConstants {
         if (Mods.GregTech.isModLoaded() && isGTRenderer(block)) return true;
         if (BRIGHT_AIR.matches(block, meta)) return true;
         if (ARCANE_LAMP_LIGHT.matches(block, meta)) return true;
-        // shortcut: skip unsupported tile payloads until their copy integrations are implemented.
-        if (EIO_CONDUIT.matches(block, meta) || FLUID_TRANSLOCATOR.matches(block, meta)) return true;
-
         return false;
     }
 
@@ -78,6 +75,7 @@ public class InteropConstants {
 
         if (FMP_BLOCK.matches(block, metadata)) return true;
         if (AE_BLOCK_CABLE.matches(block, metadata)) return true;
+        if (EIO_CONDUIT.matches(block, metadata)) return true;
 
         return false;
     }

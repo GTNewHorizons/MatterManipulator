@@ -87,7 +87,7 @@ public class BlockAnalyzer {
 
             BlockSpec spec = BlockSpec.fromBlock(null, world, voxel.x, voxel.y, voxel.z);
 
-            if (InteropConstants.skipWhenCopying(world.getBlock(voxel.x, voxel.y, voxel.z), world.getBlockMetadata(voxel.x, voxel.y, voxel.z))) {
+            if (spec.skipWhenCopying()) {
                 continue;
             }
 
@@ -96,6 +96,7 @@ public class BlockAnalyzer {
             if (checkTiles) {
                 pending.analyze(world.getTileEntity(voxel.x, voxel.y, voxel.z), PendingBlock.ANALYZE_ALL & ~PendingBlock.ANALYZE_ARCH);
             }
+            if (pending.enderIO == null && InteropConstants.EIO_CONDUIT.matches(spec.getBlock(), spec.getBlockMeta())) continue;
 
             // Multiparts holding wires, gates and the like depend on adjacent blocks for support, so they must be
             // placed after regular blocks. Ones with only microblocks are solid and can be that support.
@@ -206,6 +207,11 @@ public class BlockAnalyzer {
         @Override
         public boolean tryApplyAction(double complexity) {
             return true;
+        }
+
+        @Override
+        public boolean tryConsumeAll(List<BigItemStack> requested) {
+            return tryConsumeItems(requested, 0).leftBoolean();
         }
 
         @Override

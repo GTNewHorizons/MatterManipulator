@@ -1,6 +1,7 @@
 package com.recursive_pineapple.matter_manipulator.common.building;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.function.Predicate;
 
@@ -13,21 +14,31 @@ import net.minecraft.world.World;
 
 import net.minecraftforge.common.util.ForgeDirection;
 
+import com.gtnewhorizon.gtnhlib.chat.customcomponents.ChatComponentItemName;
 import com.recursive_pineapple.matter_manipulator.common.building.BlockAnalyzer.IBlockApplyContext;
 import com.recursive_pineapple.matter_manipulator.common.items.manipulator.Transform;
 
+import codechicken.translocator.GTCompat;
 import codechicken.translocator.TileItemTranslocator;
+import codechicken.translocator.TileLiquidTranslocator;
+import codechicken.translocator.TileTranslocator;
 import codechicken.translocator.TileTranslocator.Attachment;
 import codechicken.translocator.Translocator;
 
 public class TranslocatorAnalysisResult implements ITileAnalysisIntegration {
 
+    private static final String PUMP_RATE = "custom_fluid_rate";
+
     public NBTTagCompound data;
     public List<PortableItemStack> materials = new ArrayList<>();
+    public boolean liquid;
+    private transient boolean reserved;
 
     public static TranslocatorAnalysisResult analyze(TileEntity te) {
-        if (!(te instanceof TileItemTranslocator tile)) return null;
+        if (!(te instanceof TileItemTranslocator) && !(te instanceof TileLiquidTranslocator)) return null;
+        TileTranslocator tile = (TileTranslocator) te;
         TranslocatorAnalysisResult result = new TranslocatorAnalysisResult();
+        result.liquid = tile instanceof TileLiquidTranslocator;
         result.data = new NBTTagCompound();
         for (int side = 0; side < 6; side++) {
             if (tile.attachments[side] == null) continue;
@@ -40,8 +51,8 @@ public class TranslocatorAnalysisResult implements ITileAnalysisIntegration {
         return result;
     }
 
-    private TileItemTranslocator createTile(IBlockApplyContext ctx) {
-        TileItemTranslocator tile = new TileItemTranslocator();
+    private TileTranslocator createTile(IBlockApplyContext ctx) {
+        TileTranslocator tile = liquid ? new TileLiquidTranslocator() : new TileItemTranslocator();
         tile.setWorldObj(ctx.getWorld());
         tile.xCoord = ctx.getX();
         tile.yCoord = ctx.getY();
@@ -54,12 +65,68 @@ public class TranslocatorAnalysisResult implements ITileAnalysisIntegration {
         return tile;
     }
 
-    private static List<ItemStack> getDrops(TileItemTranslocator tile) {
+    private static List<ItemStack> getDrops(TileTranslocator tile) {
         List<ItemStack> drops = new ArrayList<>();
         for (Attachment attachment : tile.attachments) {
             if (attachment != null) drops.addAll(attachment.getDrops());
         }
         return drops;
+    }
+
+    void installPumps(IBlockApplyContext ctx, TileLiquidTranslocator existing, TileLiquidTranslocator replacement) {
+        updatePumps(ctx, existing, replacement.custom_fluid_rates, false);
+    }
+
+    private void updatePumps(IBlockApplyContext ctx, TileLiquidTranslocator existing, int[] desired, boolean planning) {
+        int[] available = new int[6];
+        boolean[] unchanged = new boolean[6];
+        for (int side = 0; side < 6; side++) {
+            int oldRate = existing == null || existing.attachments[side] == null ? 0 : existing.custom_fluid_rates[side];
+            unchanged[side] = oldRate == desired[side];
+            if (!unchanged[side]) available[side] = oldRate;
+        }
+        for (int side = 0; side < 6; side++) {
+            int rate = desired[side];
+            if (rate == 0 || unchanged[side] || reusePump(available, rate)) continue;
+            ItemStack pump = getPump(rate);
+            if (pump != null && ctx.tryReplaceItems(Collections.singletonList(pump), Collections.emptyList())) continue;
+
+            desired[side] = 0;
+            if (!planning) {
+                ctx.warn(
+                    pump == null ?
+                        new ChatComponentTranslation("mm.info.warning.translocator_unknown_pump", rate) :
+                        new ChatComponentTranslation("mm.info.warning.could_not_find_item", new ChatComponentItemName(pump))
+                );
+            }
+        }
+        for (int rate : available) {
+            ItemStack pump = getPump(rate);
+            if (pump != null) ctx.givePlayerItems(pump.copy());
+        }
+    }
+
+    private static boolean reusePump(int[] available, int rate) {
+        for (int i = 0; i < available.length; i++) {
+            if (available[i] != rate) continue;
+            available[i] = 0;
+            return true;
+        }
+        return false;
+    }
+
+    static void collectPumpDrops(TileEntity tile, List<ItemStack> drops) {
+        if (!(tile instanceof TileLiquidTranslocator liquid)) return;
+        for (int side = 0; side < 6; side++) {
+            if (liquid.attachments[side] == null) continue;
+            ItemStack pump = getPump(liquid.custom_fluid_rates[side]);
+            if (pump != null) drops.add(pump.copy());
+        }
+    }
+
+    private static ItemStack getPump(int rate) {
+        if (rate == 0 || !Boolean.TRUE.equals(Translocator.isGT5uNHLoaded) || GTCompat.pumpCoverRates == null) return null;
+        return GTCompat.getItem(rate);
     }
 
     private List<ItemStack> getRequiredItems() {
@@ -71,17 +138,22 @@ public class TranslocatorAnalysisResult implements ITileAnalysisIntegration {
 
     @Override
     public boolean apply(IBlockApplyContext ctx) {
-        if (!(ctx.getTileEntity() instanceof TileItemTranslocator existing)) return false;
+        if (
+            !(ctx.getTileEntity() instanceof TileTranslocator existing) ||
+                liquid != (existing instanceof TileLiquidTranslocator)
+        ) return false;
         if (!hasSupport(ctx.getWorld(), ctx.getX(), ctx.getY(), ctx.getZ())) {
-            ctx.warn(new ChatComponentTranslation("mm.info.warning.translocator_support"));
+            ctx.warn(new ChatComponentTranslation(supportWarning()));
             return false;
         }
-        TileItemTranslocator replacement = createTile(ctx);
-        if (!ctx.tryReplaceItems(getRequiredItems(), getDrops(existing))) {
+        TileTranslocator replacement = createTile(ctx);
+        if (!reserved && !ctx.tryReplaceItems(getRequiredItems(), getDrops(existing))) {
             ctx.warn(new ChatComponentTranslation("mm.info.warning.missing_components"));
             return false;
         }
+        if (liquid) installPumps(ctx, (TileLiquidTranslocator) existing, (TileLiquidTranslocator) replacement);
         ctx.getWorld().setTileEntity(ctx.getX(), ctx.getY(), ctx.getZ(), replacement);
+        reserved = false;
         replacement.markDirty();
         ctx.getWorld().markBlockForUpdate(ctx.getX(), ctx.getY(), ctx.getZ());
         ctx.getWorld()
@@ -97,8 +169,12 @@ public class TranslocatorAnalysisResult implements ITileAnalysisIntegration {
     public boolean hasSupport(World world, int x, int y, int z) {
         return hasSupport(
             side -> world.blockExists(x + side.offsetX, y + side.offsetY, z + side.offsetZ) &&
-                Translocator.blockTranslocator.canExistOnSide(world, x, y, z, side.ordinal(), 0)
+                Translocator.blockTranslocator.canExistOnSide(world, x, y, z, side.ordinal(), liquid ? 1 : 0)
         );
+    }
+
+    String supportWarning() {
+        return liquid ? "mm.info.warning.fluid_translocator_support" : "mm.info.warning.translocator_support";
     }
 
     boolean hasSupport(Predicate<ForgeDirection> supported) {
@@ -110,16 +186,52 @@ public class TranslocatorAnalysisResult implements ITileAnalysisIntegration {
 
     @Override
     public boolean getRequiredItemsForExistingBlock(IBlockApplyContext ctx) {
-        return ctx.getTileEntity() instanceof TileItemTranslocator existing &&
-            ctx.tryReplaceItems(getRequiredItems(), getDrops(existing));
+        if (
+            !(ctx.getTileEntity() instanceof TileTranslocator existing) ||
+                liquid != (existing instanceof TileLiquidTranslocator) ||
+                !ctx.tryReplaceItems(getRequiredItems(), getDrops(existing))
+        ) return false;
+        if (liquid) updatePumps(ctx, (TileLiquidTranslocator) existing, getDesiredPumpRates(), true);
+        return true;
     }
 
     @Override
     public boolean getRequiredItemsForNewBlock(IBlockApplyContext ctx) {
+        if (!ctx.tryReplaceItems(getAdditionalItems(), Collections.emptyList())) return false;
+        if (liquid) updatePumps(ctx, null, getDesiredPumpRates(), true);
+        return true;
+    }
+
+    private int[] getDesiredPumpRates() {
+        int[] rates = new int[6];
+        for (int side = 0; side < 6; side++) {
+            rates[side] = data.getCompoundTag("atmt" + side).getInteger(PUMP_RATE);
+        }
+        return rates;
+    }
+
+    private List<ItemStack> getAdditionalItems() {
         List<ItemStack> required = getRequiredItems();
         // The first drop is one base translocator, already charged by normal ItemBlock placement.
         if (!required.isEmpty()) required.remove(0);
-        return ctx.tryReplaceItems(required, new ArrayList<>());
+        return required;
+    }
+
+    @Override
+    public boolean reserveForPlacement(IBlockApplyContext ctx) {
+        if (!ctx.tryReplaceItems(getAdditionalItems(), Collections.emptyList())) return false;
+        reserved = true;
+        return true;
+    }
+
+    @Override
+    public boolean finishPlacement(IBlockApplyContext ctx) {
+        if (!reserved) return true;
+        reserved = false;
+        if (ctx.getRealPlayer() == null || !ctx.getRealPlayer().capabilities.isCreativeMode) {
+            ctx.givePlayerItems(getAdditionalItems().toArray(new ItemStack[0]));
+        }
+        return false;
     }
 
     @Override
@@ -136,6 +248,7 @@ public class TranslocatorAnalysisResult implements ITileAnalysisIntegration {
     public TranslocatorAnalysisResult clone() {
         TranslocatorAnalysisResult copy = new TranslocatorAnalysisResult();
         copy.data = (NBTTagCompound) data.copy();
+        copy.liquid = liquid;
         for (PortableItemStack material : materials)
             copy.materials.add(material.clone());
         return copy;
@@ -143,12 +256,12 @@ public class TranslocatorAnalysisResult implements ITileAnalysisIntegration {
 
     @Override
     public int hashCode() {
-        return 31 * data.hashCode() + materials.hashCode();
+        return 31 * (31 * data.hashCode() + materials.hashCode()) + (liquid ? 1 : 0);
     }
 
     @Override
     public boolean equals(Object obj) {
-        return obj instanceof TranslocatorAnalysisResult other && data.equals(other.data) && materials.equals(other.materials);
+        return obj instanceof TranslocatorAnalysisResult other && liquid == other.liquid && data.equals(other.data) && materials.equals(other.materials);
     }
 
     @Override

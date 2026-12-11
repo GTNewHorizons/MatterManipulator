@@ -9,6 +9,7 @@ import net.minecraft.world.World;
 import com.recursive_pineapple.matter_manipulator.GlobalMMConfig;
 import com.recursive_pineapple.matter_manipulator.MMMod;
 import com.recursive_pineapple.matter_manipulator.common.building.BlockSpec;
+import com.recursive_pineapple.matter_manipulator.common.building.InteropConstants;
 import com.recursive_pineapple.matter_manipulator.common.building.PendingBlock;
 import com.recursive_pineapple.matter_manipulator.common.items.manipulator.Location;
 import com.recursive_pineapple.matter_manipulator.common.utils.MMUtils;
@@ -98,20 +99,14 @@ public class FSMRegionAnalyzer extends FSM<FSMRegionAnalyzer.State, FSMRegionAna
 
         BlockSpec spec = BlockSpec.fromBlock(null, world, voxel.x, voxel.y, voxel.z);
 
-        if (
-            com.recursive_pineapple.matter_manipulator.common.building.InteropConstants.skipWhenCopying(
-                world.getBlock(voxel.x, voxel.y, voxel.z),
-                world.getBlockMetadata(voxel.x, voxel.y, voxel.z)
-            )
-        ) {
-            return true;
-        }
+        if (spec.skipWhenCopying()) return true;
 
         PendingBlock pending = spec.instantiate(world, voxel.x, voxel.y, voxel.z);
 
         if (checkTiles) {
             pending.analyze(world.getTileEntity(voxel.x, voxel.y, voxel.z), PendingBlock.ANALYZE_ALL & ~PendingBlock.ANALYZE_ARCH);
         }
+        if (pending.enderIO == null && InteropConstants.EIO_CONDUIT.matches(spec.getBlock(), spec.getBlockMeta())) return true;
 
         // FMP blocks (multiparts) depend on adjacent blocks for support,
         // so they must be placed after regular blocks.
