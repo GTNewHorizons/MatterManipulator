@@ -123,7 +123,7 @@ dependencies {
 
     addCompat(ic2, "net.industrial-craft:industrialcraft-2:2.2.828-experimental:dev")
 
-    addCompat(oc, "com.github.GTNewHorizons:OpenComputers:1.12.71-GTNH:dev")
+    addCompat(oc, "com.github.GTNewHorizons:OpenComputers:1.13.4-GTNH:dev")
 
     addCompat(tc, "thaumcraft:Thaumcraft:1.7.10-4.2.3.5:dev")
 
