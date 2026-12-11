@@ -96,9 +96,7 @@ dependencies {
         }
     };
 
-    addCompat(ae2, "com.github.GTNewHorizons:WanionLib:1.10.1:dev")
-    addCompat(ae2, "com.github.GTNewHorizons:AE2FluidCraft-Rework:1.5.113-gtnh:dev")
-    addCompat(ae2, "com.github.GTNewHorizons:Applied-Energistics-2-Unofficial:rv3-beta-999-GTNH:dev")
+    addCompat(ae2, "com.github.GTNewHorizons:Applied-Energistics-2-NH:1.0.23:dev")
 
     addCompat(arch, "com.github.GTNewHorizons:ArchitectureCraft:1.12.19")
     addCompat(carpenters, "com.github.GTNewHorizons:CarpentersBlocks:3.7.3-GTNH")
@@ -128,7 +126,6 @@ dependencies {
     addCompat(oc, "com.github.GTNewHorizons:OpenComputers:1.12.71-GTNH:dev")
 
     addCompat(tc, "thaumcraft:Thaumcraft:1.7.10-4.2.3.5:dev")
-    addCompat(tc, "com.github.GTNewHorizons:ThaumicEnergistics:1.7.65-GTNH:dev")
 
     compileOnly("curse.maven:computercraft-67504:2269339", { transitive = false })
     addCompat(tc, "com.github.GTNewHorizons:ThaumicTinkerer:2.12.33:dev")
