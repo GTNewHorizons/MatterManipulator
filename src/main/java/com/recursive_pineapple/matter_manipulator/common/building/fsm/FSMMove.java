@@ -1438,6 +1438,16 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
         public void scheduleBlockUpdate(int p_147464_1_, int p_147464_2_, int p_147464_3_, Block p_147464_4_, int p_147464_5_) {
             world.scheduleBlockUpdate(p_147464_1_, p_147464_2_, p_147464_3_, p_147464_4_, p_147464_5_);
         }
+
+        @Override
+        public void addBlockEvent(int x, int y, int z, Block blockIn, int eventId, int eventParameter) {
+            long packedCoord = CoordinatePacker.pack(x, y, z);
+            Move move = world == state.config.coordA.getWorld() ? movesTable.get(packedCoord) : null;
+
+            if (move != null && !move.snapshotted() && blockIn.getMaterial() == Material.piston && eventId == 0) return;
+
+            world.addBlockEvent(x, y, z, blockIn, eventId, eventParameter);
+        }
     }
 
     /**
