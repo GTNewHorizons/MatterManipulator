@@ -5,7 +5,9 @@ import net.minecraft.block.material.MaterialLiquid;
 import net.minecraft.block.material.MaterialTransparent;
 import net.minecraft.init.Blocks;
 import net.minecraft.tileentity.TileEntity;
+import net.minecraft.world.World;
 
+import net.minecraftforge.common.util.ForgeDirection;
 import net.minecraftforge.oredict.OreDictionary;
 
 import gregtech.api.GregTechAPI;
@@ -37,11 +39,15 @@ public class InteropConstants {
 
     public static final LazyBlock BRIGHT_AIR = new LazyBlock(Mods.GalacticraftCore, "tile.brightAir", OreDictionary.WILDCARD_VALUE);
     public static final LazyBlock ARCANE_LAMP_LIGHT = new LazyBlock(Mods.Thaumcraft, "blockAiry", 2);
+    public static final LazyBlockSpec VIS_RELAY = LazyBlockSpec.ofBlock(Mods.Thaumcraft, "blockMetalDevice", 14);
+    public static final LazyBlockSpec ARCANE_LAMP = LazyBlockSpec.ofBlock(Mods.Thaumcraft, "blockMetalDevice", 7);
+    public static final LazyBlockSpec LAMP_OF_GROWTH = LazyBlockSpec.ofBlock(Mods.Thaumcraft, "blockMetalDevice", 8);
     public static final LazyBlock WIRELESS_CONNECTOR = new LazyBlock(Mods.AppliedEnergistics2, "tile.BlockWirelessConnector");
     public static final LazyBlock WIRELESS_HUB = new LazyBlock(Mods.AppliedEnergistics2, "tile.BlockWirelessHub");
     public static final LazyBlockSpec AE_BLOCK_CABLE = LazyBlockSpec.ofBlock(Mods.AppliedEnergistics2, "tile.BlockCableBus", 0);
     public static final LazyBlock FMP_BLOCK = new LazyBlock(Mods.ForgeMultipart, "block");
     public static final LazyBlock OC_CABLE = new LazyBlock(Mods.OpenComputers, "cable");
+    public static final LazyBlock OC_KEYBOARD = new LazyBlock(Mods.OpenComputers, "keyboard");
     public static final LazyBlockSpec OC_TRANSPOSER = LazyBlockSpec.ofBlock(Mods.OpenComputers, "transposer", MMValues.W);
     public static final LazyBlockSpec OC_MICROCONTROLLER = LazyBlockSpec.ofBlock(Mods.OpenComputers, "microcontroller", MMValues.W);
     public static final LazyBlockSpec ENDER_STORAGE = LazyBlockSpec.ofBlock(Mods.EnderStorage, "enderChest", MMValues.W);
@@ -90,6 +96,35 @@ public class InteropConstants {
             te instanceof TileArcaneBore ||
             te instanceof TileMirror ||
             te instanceof TileMirrorEssentia;
+    }
+
+    public static boolean needsSupport(ImmutableBlockSpec spec) {
+        return getSupportSide(spec) != ForgeDirection.UNKNOWN;
+    }
+
+    public static boolean hasSupport(World world, ImmutableBlockSpec spec, int x, int y, int z) {
+        ForgeDirection side = getSupportSide(spec);
+
+        return side == ForgeDirection.UNKNOWN || !world.isAirBlock(x + side.offsetX, y + side.offsetY, z + side.offsetZ);
+    }
+
+    private static ForgeDirection getSupportSide(ImmutableBlockSpec spec) {
+        // vis relays hang on the block they were placed against
+        if (VIS_RELAY.matches(spec)) return getFacing(spec).getOpposite();
+
+        if (ARCANE_LAMP.matches(spec) || LAMP_OF_GROWTH.matches(spec)) return getFacing(spec);
+
+        return ForgeDirection.UNKNOWN;
+    }
+
+    private static ForgeDirection getFacing(ImmutableBlockSpec spec) {
+        String facing = spec.getProperty(CopyableProperty.FACING);
+
+        try {
+            return facing == null ? ForgeDirection.UNKNOWN : ForgeDirection.valueOf(facing.toUpperCase());
+        } catch (IllegalArgumentException e) {
+            return ForgeDirection.UNKNOWN;
+        }
     }
 
     @Optional(Names.GREG_TECH_NH)
