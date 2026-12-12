@@ -119,6 +119,29 @@ class CopyIntegrationTests {
     }
 
     @Test
+    void basicFluidConduitKeepsItsLinksAndBufferWhenCopyingSettings() {
+        NBTTagCompound existing = new NBTTagCompound();
+        int[] links = { ForgeDirection.EAST.ordinal() };
+        int[] devices = { ForgeDirection.WEST.ordinal() };
+        existing.setIntArray("connections", links);
+        existing.setIntArray("externalConnections", devices);
+        NBTTagCompound tank = new NBTTagCompound();
+        tank.setInteger("Amount", 400);
+        existing.setTag("tank", tank);
+        NBTTagCompound copied = new NBTTagCompound();
+        copied.setBoolean("fluidLocked", true);
+        NBTTagCompound settings = EnderIOAnalysisResult.keepBasicLiquidState(existing, copied);
+        assertTrue(settings.getBoolean("fluidLocked"));
+        assertArrayEquals(links, settings.getIntArray("connections"));
+        assertArrayEquals(devices, settings.getIntArray("externalConnections"));
+        assertEquals(400, settings.getCompoundTag("tank").getInteger("Amount"));
+
+        assertFalse(EnderIOAnalysisResult.canLoseLiquidConnection(2, 400));
+        assertTrue(EnderIOAnalysisResult.canLoseLiquidConnection(2, 250));
+        assertFalse(EnderIOAnalysisResult.canLoseLiquidConnection(1, 1));
+    }
+
+    @Test
     void missingPumpLeavesFluidAttachmentWithoutUpgrade() {
         Map<ItemStack, Integer> previous = GTCompat.pumpCoverRates;
         Boolean wasLoaded = Translocator.isGT5uNHLoaded;

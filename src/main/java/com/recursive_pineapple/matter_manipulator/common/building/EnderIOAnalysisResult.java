@@ -2,7 +2,9 @@ package com.recursive_pineapple.matter_manipulator.common.building;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 
 import net.minecraft.item.ItemStack;
@@ -13,6 +15,8 @@ import net.minecraft.util.IChatComponent;
 import net.minecraft.world.World;
 
 import net.minecraftforge.common.util.ForgeDirection;
+import net.minecraftforge.fluids.FluidContainerRegistry;
+import net.minecraftforge.fluids.FluidStack;
 
 import com.recursive_pineapple.matter_manipulator.asm.Optional;
 import com.recursive_pineapple.matter_manipulator.common.building.BlockAnalyzer.IBlockApplyContext;
@@ -29,6 +33,7 @@ import crazypants.enderio.conduit.IConduitItem;
 import crazypants.enderio.conduit.TileConduitBundle;
 import crazypants.enderio.conduit.facade.ItemConduitFacade.FacadeType;
 import crazypants.enderio.conduit.item.FilterRegister;
+import crazypants.enderio.conduit.liquid.LiquidConduit;
 import crazypants.enderio.conduit.me.IMEConduit;
 import crazypants.enderio.machine.painter.PainterUtil;
 import lombok.EqualsAndHashCode;
@@ -195,9 +200,26 @@ public class EnderIOAnalysisResult implements ITileAnalysisIntegration {
         List<IConduit> replacements = prepared == null ? createReplacements(context, bundle) : prepared;
         if (replacements == null) return false;
         ItemStack paintedFacade = facade == null ? null : facade.toStack();
+        Map<IConduit, LiquidConduit> liquidUpdates = new HashMap<>();
+        for (int i = 0; i < replacements.size(); i++) {
+            IConduit replacement = replacements.get(i);
+            IConduit old = bundle.getConduit(replacement.getBaseConduitType());
+            if (
+                old instanceof LiquidConduit liquid && replacement instanceof LiquidConduit target &&
+                    canKeepLiquidConnections(bundle, liquid, target, conduits.get(i).settings.getInteger(DISCONNECTED_FACES))
+            ) {
+                liquidUpdates.put(target, liquid);
+                originals.remove(old);
+            }
+        }
         for (IConduit old : originals) {
-            boolean retained = replacements.stream().anyMatch(replacement -> replacement.getBaseConduitType() == old.getBaseConduitType());
-            if (!retained && hasBuffer(snapshot(old))) return bufferConflict(context);
+            IConduit replacement = replacements.stream()
+                .filter(conduit -> conduit.getBaseConduitType() == old.getBaseConduitType())
+                .findFirst()
+                .orElse(null);
+            // shortcut: require a drained tank when rebuilding into a basic conduit until we can predict its capacity.
+            if ((replacement == null || replacement instanceof LiquidConduit) && hasBuffer(snapshot(old))) return bufferConflict(context);
+            if (!canDetachWithoutFluidLoss(bundle, old)) return bufferConflict(context);
             if (
                 old instanceof IMEConduit && Mods.AppliedEnergistics2.isModLoaded() &&
                     bundle instanceof TileConduitBundle tile &&
@@ -216,6 +238,11 @@ public class EnderIOAnalysisResult implements ITileAnalysisIntegration {
         for (int i = 0; i < replacements.size(); i++) {
             IConduit replacement = replacements.get(i);
             ConduitSettings data = conduits.get(i);
+            LiquidConduit existingLiquid = liquidUpdates.get(replacement);
+            if (existingLiquid != null) {
+                applyBasicLiquidSettings(existingLiquid, (LiquidConduit) replacement, data.settings);
+                continue;
+            }
             try {
                 addConduit(bundle, replacement, data.settings.getInteger(DISCONNECTED_FACES));
             } finally {
@@ -260,7 +287,8 @@ public class EnderIOAnalysisResult implements ITileAnalysisIntegration {
                 return null;
             }
             replacement.readFromNBT(settings, TileConduitBundle.NBT_VERSION);
-            if (old != null && !preservesBuffer(settings, snapshot(replacement))) {
+            // A detached basic conduit has no capacity until connected. Check its buffer when choosing how to apply the paste.
+            if (old != null && !(replacement instanceof LiquidConduit) && !preservesBuffer(settings, snapshot(replacement))) {
                 bufferConflict(context);
                 return null;
             }
@@ -315,10 +343,75 @@ public class EnderIOAnalysisResult implements ITileAnalysisIntegration {
     }
 
     private static IConduit getLoadedNeighbor(IConduitBundle bundle, IConduit conduit, ForgeDirection side) {
+        if (!isNeighborLoaded(bundle, side)) return null;
+        return ConduitUtil.getConduit(bundle.getWorld(), bundle.getEntity(), side, conduit.getBaseConduitType());
+    }
+
+    private static boolean isNeighborLoaded(IConduitBundle bundle, ForgeDirection side) {
         World world = bundle.getWorld();
         TileEntity tile = bundle.getEntity();
-        if (!world.blockExists(tile.xCoord + side.offsetX, tile.yCoord + side.offsetY, tile.zCoord + side.offsetZ)) return null;
-        return ConduitUtil.getConduit(world, tile, side, conduit.getBaseConduitType());
+        return world.blockExists(tile.xCoord + side.offsetX, tile.yCoord + side.offsetY, tile.zCoord + side.offsetZ);
+    }
+
+    private static boolean canKeepLiquidConnections(IConduitBundle bundle, LiquidConduit old, LiquidConduit target, int disconnected) {
+        FluidStack oldType = old.getFluidType();
+        FluidStack lockedType = target.getTank().getFluid();
+        if (target.isFluidTypeLocked() && oldType != null && lockedType != null && !oldType.isFluidEqual(lockedType)) return false;
+
+        for (ForgeDirection side : ForgeDirection.VALID_DIRECTIONS) {
+            boolean disabled = target.getConnectionMode(side) == ConnectionMode.DISABLED || (disconnected & side.flag) != 0;
+            if (old.containsConduitConnection(side)) {
+                if (disabled) return false;
+            } else if (!disabled && getLoadedNeighbor(bundle, old, side) instanceof LiquidConduit neighbor) {
+                if (old.getConnectionMode(side) == ConnectionMode.DISABLED) {
+                    if (neighbor.getConnectionMode(side.getOpposite()) != ConnectionMode.DISABLED) return false;
+                } else if (old.canConnectToConduit(side, neighbor) && neighbor.canConnectToConduit(side.getOpposite(), old)) { return false; }
+            }
+        }
+        return true;
+    }
+
+    private static void applyBasicLiquidSettings(LiquidConduit existing, LiquidConduit target, NBTTagCompound copied) {
+        // Keep the live links: Ender IO resizes basic tanks immediately when a link is removed.
+        existing.readFromNBT(keepBasicLiquidState(snapshot(existing), copied), TileConduitBundle.NBT_VERSION);
+        for (ForgeDirection side : ForgeDirection.VALID_DIRECTIONS) {
+            restoreConnectionMode(existing, side, target.getConnectionMode(side));
+            existing.setExtractionRedstoneMode(target.getExtractionRedstoneMode(side), side);
+            existing.setExtractionSignalColor(side, target.getExtractionSignalColor(side));
+        }
+        existing.connectionsChanged();
+    }
+
+    static NBTTagCompound keepBasicLiquidState(NBTTagCompound existing, NBTTagCompound copied) {
+        NBTTagCompound settings = (NBTTagCompound) existing.copy();
+        settings.setBoolean("fluidLocked", copied.getBoolean("fluidLocked"));
+        if (tankAmount(settings) == 0) {
+            settings.removeTag("tank");
+            if (copied.hasKey("tank")) settings.setTag("tank", copied.getCompoundTag("tank").copy());
+        }
+        return settings;
+    }
+
+    private static boolean canDetachWithoutFluidLoss(IConduitBundle bundle, IConduit conduit) {
+        if (!(conduit instanceof LiquidConduit)) return true;
+        for (ForgeDirection side : conduit.getConduitConnections()) {
+            if (!isNeighborLoaded(bundle, side)) return false;
+            if (
+                getLoadedNeighbor(bundle, conduit, side) instanceof LiquidConduit neighbor &&
+                    neighbor.containsConduitConnection(side.getOpposite()) &&
+                    !canLoseLiquidConnection(
+                        neighbor.getConduitConnections().size() + neighbor.getExternalConnections().size(),
+                        neighbor.getTank().getFluidAmount()
+                    )
+            ) return false;
+        }
+        return true;
+    }
+
+    static boolean canLoseLiquidConnection(int connections, int stored) {
+        // Ender IO 2.10.49 gives a basic conduit a quarter bucket per connected face.
+        int reducedCapacity = Math.max(0, connections - 1) * (FluidContainerRegistry.BUCKET_VOLUME / 4);
+        return stored <= reducedCapacity;
     }
 
     private static void addConduit(IConduitBundle bundle, IConduit conduit, int disconnected) {
@@ -335,9 +428,9 @@ public class EnderIOAnalysisResult implements ITileAnalysisIntegration {
         for (ForgeDirection side : ForgeDirection.VALID_DIRECTIONS) {
             int i = side.ordinal();
             if (conduit instanceof IMEConduit && neighbors[i] != null) {
-                neighbors[i].setConnectionMode(side.getOpposite(), neighborModes[i]);
+                restoreConnectionMode(neighbors[i], side.getOpposite(), neighborModes[i]);
             }
-            conduit.setConnectionMode(side, modes[i]);
+            restoreConnectionMode(conduit, side, modes[i]);
             if (
                 conduit.containsConduitConnection(side) &&
                     ((disconnected & side.flag) != 0 || modes[i] == ConnectionMode.DISABLED || neighborModes[i] == ConnectionMode.DISABLED)
@@ -345,6 +438,11 @@ public class EnderIOAnalysisResult implements ITileAnalysisIntegration {
                 ConduitUtil.disconectConduits(conduit, side);
             }
         }
+    }
+
+    private static void restoreConnectionMode(IConduit conduit, ForgeDirection side, ConnectionMode mode) {
+        // OC tries to disconnect its nodes on DISABLED, even before its new network has a node.
+        if (conduit.getConnectionMode(side) != mode) conduit.setConnectionMode(side, mode);
     }
 
     @Override
