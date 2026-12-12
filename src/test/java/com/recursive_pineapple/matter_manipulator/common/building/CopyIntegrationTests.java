@@ -3,9 +3,13 @@ package com.recursive_pineapple.matter_manipulator.common.building;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.File;
+import java.lang.reflect.InvocationTargetException;
+import java.net.URL;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
@@ -18,6 +22,8 @@ import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.block.Block;
 import net.minecraft.entity.Entity;
 import net.minecraft.init.Blocks;
+import net.minecraft.init.Bootstrap;
+import net.minecraft.launchwrapper.LaunchClassLoader;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
@@ -30,6 +36,8 @@ import net.minecraft.world.WorldType;
 import net.minecraft.world.chunk.IChunkProvider;
 
 import net.minecraftforge.common.util.ForgeDirection;
+import net.minecraftforge.fluids.FluidRegistry;
+import net.minecraftforge.fluids.FluidStack;
 
 import com.recursive_pineapple.matter_manipulator.common.building.BlockAnalyzer.IBlockApplyContext;
 import com.recursive_pineapple.matter_manipulator.common.items.manipulator.MMConfig;
@@ -43,6 +51,11 @@ import codechicken.translocator.TileItemTranslocator;
 import codechicken.translocator.TileLiquidTranslocator;
 import codechicken.translocator.GTCompat;
 import codechicken.translocator.Translocator;
+import crazypants.enderio.conduit.ConnectionMode;
+import crazypants.enderio.conduit.TileConduitBundle;
+import crazypants.enderio.conduit.liquid.LiquidConduit;
+import crazypants.enderio.conduit.liquid.LiquidConduitNetwork;
+import cpw.mods.fml.common.Loader;
 import it.unimi.dsi.fastutil.booleans.BooleanObjectImmutablePair;
 
 class CopyIntegrationTests {
@@ -119,23 +132,85 @@ class CopyIntegrationTests {
     }
 
     @Test
-    void basicFluidConduitKeepsItsLinksAndBufferWhenCopyingSettings() {
-        NBTTagCompound existing = new NBTTagCompound();
-        int[] links = { ForgeDirection.EAST.ordinal() };
-        int[] devices = { ForgeDirection.WEST.ordinal() };
-        existing.setIntArray("connections", links);
-        existing.setIntArray("externalConnections", devices);
-        NBTTagCompound tank = new NBTTagCompound();
-        tank.setInteger("Amount", 400);
-        existing.setTag("tank", tank);
-        NBTTagCompound copied = new NBTTagCompound();
-        copied.setBoolean("fluidLocked", true);
-        NBTTagCompound settings = EnderIOAnalysisResult.keepBasicLiquidState(existing, copied);
-        assertTrue(settings.getBoolean("fluidLocked"));
-        assertArrayEquals(links, settings.getIntArray("connections"));
-        assertArrayEquals(devices, settings.getIntArray("externalConnections"));
-        assertEquals(400, settings.getCompoundTag("tank").getInteger("Amount"));
+    void basicFluidPastePreservesEmptyTankTypeAndUpdatesTheNetworkLock() throws Throwable {
+        // Forge's fluid registry needs LaunchWrapper even without a game or mod loader.
+        String[] classpath = System.getProperty("java.class.path").split(File.pathSeparator);
+        URL[] urls = new URL[classpath.length];
+        for (int i = 0; i < classpath.length; i++) urls[i] = new File(classpath[i]).toURI().toURL();
+        try (LaunchClassLoader loader = new LaunchClassLoader(urls)) {
+            loader.loadClass(FluidPasteScenario.class.getName()).getMethod("run").invoke(null);
+        } catch (InvocationTargetException e) {
+            throw e.getCause();
+        }
+    }
 
+    public static class FluidPasteScenario {
+
+        public static void run() {
+            Loader.injectData("7", "10", "0", "1614", "1.7.10", "9.05", null, Collections.emptyList());
+            Bootstrap.func_151354_b();
+            LiquidConduit existing = new LiquidConduit();
+            LiquidConduit neighbor = new LiquidConduit();
+            existing.conduitConnectionAdded(ForgeDirection.EAST);
+            neighbor.conduitConnectionAdded(ForgeDirection.WEST);
+            LiquidConduitNetwork network = new LiquidConduitNetwork();
+            for (LiquidConduit conduit : Arrays.asList(existing, neighbor)) {
+                conduit.connectionsChanged();
+                assertTrue(conduit.setNetwork(network));
+                network.getConduits().add(conduit);
+            }
+            network.setFluidType(new FluidStack(FluidRegistry.WATER, 0));
+            neighbor.getTank().setAmount(250);
+
+            LiquidConduit unlocked = new LiquidConduit();
+            unlocked.setConnectionMode(ForgeDirection.EAST, ConnectionMode.IN_OUT);
+            EnderIOAnalysisResult.applyBasicLiquidSettings(existing, unlocked);
+            assertEquals(ConnectionMode.IN_OUT, existing.getConnectionMode(ForgeDirection.EAST));
+            assertTrue(existing.containsConduitConnection(ForgeDirection.EAST));
+            assertEquals(0, existing.getTank().getFluidAmount());
+            assertEquals(FluidRegistry.WATER, existing.getTank().getFluid().getFluid());
+            // Ender IO's balancing subtracts from one tank and adds to the other.
+            neighbor.getTank().addAmount(-125);
+            existing.getTank().addAmount(125);
+            assertEquals(250, network.getTotalVolume());
+
+            NBTTagCompound lock = new NBTTagCompound();
+            lock.setBoolean("fluidLocked", true);
+            LiquidConduit locked = new LiquidConduit();
+            lock.setTag("tank", new FluidStack(FluidRegistry.LAVA, 0).writeToNBT(new NBTTagCompound()));
+            locked.readFromNBT(lock, TileConduitBundle.NBT_VERSION);
+            assertFalse(EnderIOAnalysisResult.canApplyBasicLiquidLock(existing, locked));
+
+            lock.setTag("tank", new FluidStack(FluidRegistry.WATER, 0).writeToNBT(new NBTTagCompound()));
+            locked.readFromNBT(lock, TileConduitBundle.NBT_VERSION);
+            assertTrue(EnderIOAnalysisResult.canApplyBasicLiquidLock(existing, locked));
+            EnderIOAnalysisResult.applyBasicLiquidSettings(existing, locked);
+            assertEquals(250, network.getTotalVolume());
+            assertTrue(neighbor.isFluidTypeLocked());
+            existing.getTank().setAmount(0);
+            neighbor.getTank().setAmount(0);
+            for (int tick = 0; tick < 41; tick++) network.doNetworkTick();
+            assertEquals(FluidRegistry.WATER, network.getFluidType().getFluid());
+
+            neighbor.getTank().setAmount(125);
+            EnderIOAnalysisResult.applyBasicLiquidSettings(existing, unlocked);
+            assertFalse(neighbor.isFluidTypeLocked());
+            assertFalse(existing.isFluidTypeLocked());
+            assertEquals(125, network.getTotalVolume());
+            assertEquals(FluidRegistry.WATER, existing.getTank().getFluid().getFluid());
+            neighbor.getTank().setAmount(0);
+            for (int tick = 0; tick < 41; tick++) network.doNetworkTick();
+            assertNull(network.getFluidType());
+
+            assertTrue(EnderIOAnalysisResult.canApplyBasicLiquidLock(existing, locked));
+            EnderIOAnalysisResult.applyBasicLiquidSettings(existing, locked);
+            assertEquals(FluidRegistry.WATER, neighbor.getTank().getFluid().getFluid());
+            assertEquals(0, network.getTotalVolume());
+        }
+    }
+
+    @Test
+    void detachingABasicFluidConduitRequiresRoomInTheNeighbor() {
         assertFalse(EnderIOAnalysisResult.canLoseLiquidConnection(2, 400));
         assertTrue(EnderIOAnalysisResult.canLoseLiquidConnection(2, 250));
         assertFalse(EnderIOAnalysisResult.canLoseLiquidConnection(1, 1));

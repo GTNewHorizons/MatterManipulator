@@ -33,6 +33,7 @@ import crazypants.enderio.conduit.IConduitItem;
 import crazypants.enderio.conduit.TileConduitBundle;
 import crazypants.enderio.conduit.facade.ItemConduitFacade.FacadeType;
 import crazypants.enderio.conduit.item.FilterRegister;
+import crazypants.enderio.conduit.liquid.AbstractTankConduit;
 import crazypants.enderio.conduit.liquid.LiquidConduit;
 import crazypants.enderio.conduit.me.IMEConduit;
 import crazypants.enderio.machine.painter.PainterUtil;
@@ -208,6 +209,7 @@ public class EnderIOAnalysisResult implements ITileAnalysisIntegration {
                 old instanceof LiquidConduit liquid && replacement instanceof LiquidConduit target &&
                     canKeepLiquidConnections(bundle, liquid, target, conduits.get(i).settings.getInteger(DISCONNECTED_FACES))
             ) {
+                if (!canApplyBasicLiquidLock(liquid, target)) return bufferConflict(context);
                 liquidUpdates.put(target, liquid);
                 originals.remove(old);
             }
@@ -240,7 +242,7 @@ public class EnderIOAnalysisResult implements ITileAnalysisIntegration {
             ConduitSettings data = conduits.get(i);
             LiquidConduit existingLiquid = liquidUpdates.get(replacement);
             if (existingLiquid != null) {
-                applyBasicLiquidSettings(existingLiquid, (LiquidConduit) replacement, data.settings);
+                applyBasicLiquidSettings(existingLiquid, (LiquidConduit) replacement);
                 continue;
             }
             try {
@@ -330,7 +332,8 @@ public class EnderIOAnalysisResult implements ITileAnalysisIntegration {
             NBTTagCompound stored = old.getCompoundTag("tank");
             if (
                 target.getBoolean("fluidLocked") && target.hasKey("tank") &&
-                    !Objects.equals(stored.getTag("FluidName"), target.getCompoundTag("tank").getTag("FluidName"))
+                    (!Objects.equals(stored.getTag("FluidName"), target.getCompoundTag("tank").getTag("FluidName")) ||
+                        !Objects.equals(stored.getTag("Tag"), target.getCompoundTag("tank").getTag("Tag")))
             ) return false;
             target.setTag("tank", stored.copy());
         }
@@ -354,10 +357,6 @@ public class EnderIOAnalysisResult implements ITileAnalysisIntegration {
     }
 
     private static boolean canKeepLiquidConnections(IConduitBundle bundle, LiquidConduit old, LiquidConduit target, int disconnected) {
-        FluidStack oldType = old.getFluidType();
-        FluidStack lockedType = target.getTank().getFluid();
-        if (target.isFluidTypeLocked() && oldType != null && lockedType != null && !oldType.isFluidEqual(lockedType)) return false;
-
         for (ForgeDirection side : ForgeDirection.VALID_DIRECTIONS) {
             boolean disabled = target.getConnectionMode(side) == ConnectionMode.DISABLED || (disconnected & side.flag) != 0;
             if (old.containsConduitConnection(side)) {
@@ -371,25 +370,40 @@ public class EnderIOAnalysisResult implements ITileAnalysisIntegration {
         return true;
     }
 
-    private static void applyBasicLiquidSettings(LiquidConduit existing, LiquidConduit target, NBTTagCompound copied) {
-        // Keep the live links: Ender IO resizes basic tanks immediately when a link is removed.
-        existing.readFromNBT(keepBasicLiquidState(snapshot(existing), copied), TileConduitBundle.NBT_VERSION);
+    static boolean canApplyBasicLiquidLock(LiquidConduit existing, LiquidConduit target) {
+        FluidStack lockedType = target.isFluidTypeLocked() ? target.getTank().getFluid() : null;
+        var network = existing.getTankNetwork();
+        if (network != null) { return lockedType == null || lockedType.isFluidEqual(network.getFluidType()) || network.getTotalVolume() == 0; }
+        boolean changesType = lockedType != null && !lockedType.isFluidEqual(existing.getFluidType());
+        // Connected tanks may still be waiting for Ender IO to form their network.
+        if (!existing.getConduitConnections().isEmpty()) { return !changesType && existing.isFluidTypeLocked() == target.isFluidTypeLocked(); }
+        return !changesType || existing.getTank().getFluidAmount() == 0;
+    }
+
+    static void applyBasicLiquidSettings(LiquidConduit existing, LiquidConduit target) {
+        boolean locked = target.isFluidTypeLocked();
+        FluidStack lockedType = locked ? target.getTank().getFluid() : null;
+        var network = existing.getTankNetwork();
+        if (network != null) {
+            // A live network needs a typed tank even on conduits currently holding zero fluid.
+            if (lockedType != null && !lockedType.isFluidEqual(network.getFluidType())) network.setFluidType(lockedType);
+            if (locked || network.getConduits().stream().anyMatch(AbstractTankConduit::isFluidTypeLocked)) {
+                network.setFluidTypeLocked(locked);
+            }
+        } else if (existing.isFluidTypeLocked() != locked || (lockedType != null && !lockedType.isFluidEqual(existing.getFluidType()))) {
+            NBTTagCompound settings = snapshot(existing);
+            settings.setBoolean("fluidLocked", locked);
+            if (lockedType != null && existing.getTank().getFluidAmount() == 0) {
+                settings.setTag("tank", lockedType.writeToNBT(new NBTTagCompound()));
+            }
+            existing.readFromNBT(settings, TileConduitBundle.NBT_VERSION);
+        }
         for (ForgeDirection side : ForgeDirection.VALID_DIRECTIONS) {
             restoreConnectionMode(existing, side, target.getConnectionMode(side));
             existing.setExtractionRedstoneMode(target.getExtractionRedstoneMode(side), side);
             existing.setExtractionSignalColor(side, target.getExtractionSignalColor(side));
         }
         existing.connectionsChanged();
-    }
-
-    static NBTTagCompound keepBasicLiquidState(NBTTagCompound existing, NBTTagCompound copied) {
-        NBTTagCompound settings = (NBTTagCompound) existing.copy();
-        settings.setBoolean("fluidLocked", copied.getBoolean("fluidLocked"));
-        if (tankAmount(settings) == 0) {
-            settings.removeTag("tank");
-            if (copied.hasKey("tank")) settings.setTag("tank", copied.getCompoundTag("tank").copy());
-        }
-        return settings;
     }
 
     private static boolean canDetachWithoutFluidLoss(IConduitBundle bundle, IConduit conduit) {
