@@ -63,12 +63,12 @@ import gregtech.common.tileentities.machines.outputme.MTEHatchOutputBusME;
 import gregtech.common.tileentities.machines.outputme.MTEHatchOutputME;
 
 import appeng.tile.networking.TileWirelessBase;
-import appeng.util.ReadableNumberConverter;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonNull;
 import com.google.gson.JsonPrimitive;
 import com.gtnewhorizon.gtnhlib.chat.customcomponents.ChatComponentItemName;
+import com.gtnewhorizon.gtnhlib.chat.customcomponents.ChatComponentNumber;
 import com.recursive_pineapple.matter_manipulator.asm.Optional;
 import com.recursive_pineapple.matter_manipulator.common.building.InteropConstants;
 import com.recursive_pineapple.matter_manipulator.common.compat.BooleanProperty.FlagBooleanProperty;
@@ -1635,8 +1635,7 @@ public class BlockPropertyRegistry {
 
         @Override
         public void getItemDetailsChat(List<IChatComponent> details, JsonElement value) {
-            ReadableNumberConverter nc = ReadableNumberConverter.INSTANCE;
-            details.add(new ChatComponentTranslation("mm.chat.item.details.cache_capacity", nc.toWideReadableForm(value.getAsLong())));
+            details.add(new ChatComponentTranslation("mm.chat.item.details.cache_capacity", new ChatComponentNumber(value.getAsLong())));
         }
     }
 
