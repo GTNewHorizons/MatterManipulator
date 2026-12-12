@@ -74,6 +74,7 @@ import it.unimi.dsi.fastutil.longs.LongList;
  *
  * @Deprecated see {@link FSMBuild}
  */
+@Deprecated
 public class PendingBuild extends AbstractBuildable implements IBuildable {
 
     private final Deque<PendingBlock> pendingBlocks;

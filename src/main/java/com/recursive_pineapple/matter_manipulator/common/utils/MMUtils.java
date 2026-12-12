@@ -412,6 +412,7 @@ public class MMUtils {
      *
      * @Deprecated see {@link com.recursive_pineapple.matter_manipulator.common.utils.voxels.BoundingBoxIterator}
      */
+    @Deprecated
     public static List<Vector3i> getBlocksInBB(Location l, Vector3i deltas) {
         int minX = Math.min(l.x, l.x + deltas.x);
         int minY = Math.min(l.y, l.y + deltas.y);
@@ -448,6 +449,7 @@ public class MMUtils {
      * @Deprecated see
      *             {@link com.recursive_pineapple.matter_manipulator.common.utils.voxels.ArraySpanOffsetIterator}
      */
+    @Deprecated
     public static void forEachArrayOffset(Vector3i arraySpan, Vector3i deltas, Consumer<Vector3i> consumer) {
         int sx = arraySpan.x;
         int sy = arraySpan.y;
