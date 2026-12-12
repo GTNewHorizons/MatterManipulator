@@ -99,6 +99,7 @@ import li.cil.oc.common.item.data.TransposerData;
 import li.cil.oc.common.tileentity.Transposer;
 import li.cil.oc.common.tileentity.traits.Rotatable;
 import lombok.SneakyThrows;
+import thaumcraft.common.tiles.TileVisRelay;
 import thaumic.tinkerer.common.block.tile.tablet.TileAnimationTablet;
 
 public class BlockPropertyRegistry {
@@ -284,6 +285,7 @@ public class BlockPropertyRegistry {
         if (Mods.EnderStorage.isModLoaded()) initEnderStorage();
         if (Mods.ExtraUtilities.isModLoaded()) initEXU();
         if (Mods.OpenComputers.isModLoaded()) initOpenComputers();
+        if (Mods.Thaumcraft.isModLoaded()) initThaumcraft();
         if (Mods.ThaumicTinkerer.isModLoaded()) initThaumicTinkerer();
     }
 
@@ -1370,6 +1372,19 @@ public class BlockPropertyRegistry {
                 }
             }
         );
+    }
+
+    // #endregion
+
+    // #region Thaumcraft
+
+    @Optional(Names.THAUMCRAFT)
+    private static void initThaumcraft() {
+        for (ThaumcraftFacingProperty<?> facing : ThaumcraftFacingProperty.all()) {
+            registerTileEntityInterfaceProperty(facing.tileClass, facing);
+        }
+
+        registerTileEntityInterfaceProperty(TileVisRelay.class, new VisRelayColorProperty());
     }
 
     // #endregion

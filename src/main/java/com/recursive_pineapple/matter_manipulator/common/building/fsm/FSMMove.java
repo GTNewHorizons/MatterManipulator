@@ -307,7 +307,7 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
         proxiedWorld.airZ = d.z;
 
         // if we can't move the source block then skip it for now
-        if (!PendingMove.canStayAt(proxiedWorld, s, d, source.getBlock()) || !PendingMove.hasMultipartSupport(proxiedWorld, s, d)) {
+        if (!PendingMove.canStayAt(proxiedWorld, s, d, source) || !PendingMove.hasMultipartSupport(proxiedWorld, s, d)) {
             toMove.addFirst(move);
             return true;
         }
