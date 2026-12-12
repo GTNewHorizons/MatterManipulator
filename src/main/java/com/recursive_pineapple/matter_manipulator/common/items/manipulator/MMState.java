@@ -433,9 +433,8 @@ public class MMState {
 
         if (!Location.areCompatible(coordA, coordB, coordC) || !coordA.isInWorld(world)) { return new ArrayList<>(); }
 
-        Transform t = config.placeMode == PlaceMode.COPYING ? getTransform() : null;
-
-        if (t != null) t.cacheRotation();
+        Transform t = getTransform();
+        t.cacheRotation();
 
         Predicate<Vector3i> keepSource = null;
         Vector3i clipMin = null, clipMax = null;
@@ -475,25 +474,25 @@ public class MMState {
             applySmartCopySubstitutions(world, analysis.blocks, coordA);
         }
 
+        // apply rotation
+        for (PendingBlock block : analysis.blocks) {
+            Vector3i v = t.apply(block.toVec());
+
+            block.x = v.x;
+            block.y = v.y;
+            block.z = v.z;
+
+            block.transform(t);
+        }
+
+        // offset to the correct location (needs to be after rotating)
+        for (PendingBlock block : analysis.blocks) {
+            block.x += coordC.x;
+            block.y += coordC.y;
+            block.z += coordC.z;
+        }
+
         if (config.placeMode == PlaceMode.COPYING) {
-            // apply rotation
-            for (PendingBlock block : analysis.blocks) {
-                Vector3i v = t.apply(block.toVec());
-
-                block.x = v.x;
-                block.y = v.y;
-                block.z = v.z;
-
-                block.transform(t);
-            }
-
-            // offset to the correct location (needs to be after rotating)
-            for (PendingBlock block : analysis.blocks) {
-                block.x += coordC.x;
-                block.y += coordC.y;
-                block.z += coordC.z;
-            }
-
             // copy the blocks (arraying)
             if (config.arraySpan != null) {
                 List<PendingBlock> base = new ArrayList<>(analysis.blocks);
@@ -523,15 +522,9 @@ public class MMState {
             }
 
             analysis.deltas = t.apply(analysis.deltas);
-
-            t.uncacheRotation();
-        } else {
-            for (PendingBlock block : analysis.blocks) {
-                block.x += coordC.x;
-                block.y += coordC.y;
-                block.z += coordC.z;
-            }
         }
+
+        t.uncacheRotation();
 
         return analysis.blocks;
     }

@@ -157,7 +157,7 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
     protected int moveOperation = -1;
     protected int shuffledWithoutProgress;
     protected int shuffledMoveWithoutProgress;
-    protected boolean moveUnsupported;
+    protected boolean moveOnOverlapping;
 
     protected int moveOffsetX, moveOffsetY, moveOffsetZ;
     protected int srcMinX, srcMinY, srcMinZ, srcMaxX, srcMaxY, srcMaxZ;
@@ -206,6 +206,9 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
             if (!buildable.pendingItems.isEmpty() || !buildable.pendingFluids.isEmpty()) {
                 MMMod.LOG.error("Move stopped without delivering all items! There's a bug somewhere!");
             }
+        }
+        if (state.config.transform != null) {
+            state.config.transform.uncacheRotation();
         }
         finished = true;
     }
@@ -315,6 +318,10 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
         movesDestTable = new Long2LongOpenHashMap();
         moverState = new IdentityHashMap<>();
 
+        if (state.config.transform != null) {
+            state.config.transform.cacheRotation();
+        }
+
         return true;
     }
 
@@ -336,6 +343,11 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
         Vector3i voxelDest = new Vector3i(voxelSrc.x, voxelSrc.y, voxelSrc.z);
 
         voxelDest.sub(state.config.coordA.toVec());
+
+        if (state.config.transform != null) {
+            state.config.transform.apply(voxelDest);
+        }
+
         voxelDest.add(state.config.coordC.toVec());
 
         Location src = new Location(state.config.coordA.getWorld(), voxelSrc);
@@ -501,11 +513,11 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
         };
 
         if (!canPlace && movesTable.containsKey(packedCoord)) {
-            if (!moveUnsupported || !isAttached(movesTable.get(packedCoord))) {
+            if (!moveOnOverlapping) {
                 moves.addLast(move);
                 shuffledWithoutProgress++;
                 return true;
-            } else if (moveUnsupported) {
+            } else {
                 canPlace = true;
             }
         }
@@ -548,8 +560,8 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
         ) {
             if (!moves.isEmpty() && toMove.isEmpty() && shuffledWithoutProgress >= moves.size()) {
                 shuffledWithoutProgress = 0;
-                if (!moveUnsupported) {
-                    moveUnsupported = true;
+                if (!moveOnOverlapping) {
+                    moveOnOverlapping = true;
                 } else {
                     sendErrorToPlayer(
                         player,
@@ -682,8 +694,8 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
             shuffledMoveWithoutProgress = 0;
             shuffledWithoutProgress = 0;
 
-            if (!moveUnsupported) {
-                moveUnsupported = true;
+            if (!moveOnOverlapping) {
+                moveOnOverlapping = true;
             } else {
                 sendErrorToPlayer(
                     player,
@@ -1005,6 +1017,8 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
             if (mover == null || state == null || pending == null) return;
 
             mover.place(ctx, world, dest.x, dest.y, dest.z, state);
+
+            if (ctx.getConfig().transform != null) pending.transform(ctx.getConfig().transform);
             pending.apply(ctx, world);
         }
     }
