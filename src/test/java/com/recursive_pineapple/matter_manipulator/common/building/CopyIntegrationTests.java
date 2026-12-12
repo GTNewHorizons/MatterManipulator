@@ -1,0 +1,623 @@
+package com.recursive_pineapple.matter_manipulator.common.building;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.File;
+import java.lang.reflect.Field;
+import java.lang.reflect.InvocationTargetException;
+import java.net.URL;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.List;
+import java.util.HashMap;
+import java.util.Map;
+
+import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.block.Block;
+import net.minecraft.entity.Entity;
+import net.minecraft.init.Blocks;
+import net.minecraft.init.Bootstrap;
+import net.minecraft.launchwrapper.LaunchClassLoader;
+import net.minecraft.item.Item;
+import net.minecraft.item.ItemStack;
+import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.profiler.Profiler;
+import net.minecraft.tileentity.TileEntity;
+import net.minecraft.util.IChatComponent;
+import net.minecraft.world.World;
+import net.minecraft.world.WorldSettings;
+import net.minecraft.world.WorldType;
+import net.minecraft.world.chunk.IChunkProvider;
+
+import net.minecraftforge.common.util.ForgeDirection;
+import net.minecraftforge.fluids.Fluid;
+import net.minecraftforge.fluids.FluidRegistry;
+import net.minecraftforge.fluids.FluidStack;
+
+import com.recursive_pineapple.matter_manipulator.common.building.BlockAnalyzer.IBlockApplyContext;
+import com.recursive_pineapple.matter_manipulator.common.items.manipulator.MMConfig;
+import com.recursive_pineapple.matter_manipulator.common.items.manipulator.Transform;
+import com.recursive_pineapple.matter_manipulator.common.utils.BigFluidStack;
+import com.recursive_pineapple.matter_manipulator.common.utils.BigItemStack;
+
+import org.junit.jupiter.api.Test;
+
+import codechicken.translocator.TileItemTranslocator;
+import codechicken.translocator.TileLiquidTranslocator;
+import codechicken.translocator.GTCompat;
+import codechicken.translocator.Translocator;
+import crazypants.enderio.EnderIO;
+import crazypants.enderio.conduit.ConnectionMode;
+import crazypants.enderio.conduit.TileConduitBundle;
+import crazypants.enderio.conduit.liquid.ItemLiquidConduit;
+import crazypants.enderio.conduit.liquid.LiquidConduit;
+import crazypants.enderio.conduit.liquid.LiquidConduitNetwork;
+import cpw.mods.fml.common.Loader;
+import it.unimi.dsi.fastutil.booleans.BooleanObjectImmutablePair;
+
+class CopyIntegrationTests {
+
+    @Test
+    void partialWithdrawalDoesNotPayForAPaste() {
+        Item base = new Item();
+        Item modifier = new Item();
+        TranslocatorAnalysisResult source = translocatorWithTwoAttachments(base, modifier);
+        RecordingContext context = new RecordingContext() {
+
+            @Override
+            public BooleanObjectImmutablePair<List<BigItemStack>> tryConsumeItems(List<BigItemStack> items, int flags) {
+                BigItemStack withdrawn = items.stream().filter(stack -> stack.item == base).findFirst().get();
+                return BooleanObjectImmutablePair.of(true, Collections.singletonList(withdrawn));
+            }
+        };
+        assertFalse(source.reserveForPlacement(context));
+        assertTrue(source.finishPlacement(context));
+        assertEquals(1, context.refunded.size());
+        assertEquals(base, context.refunded.get(0).item);
+        assertEquals(1, context.refunded.get(0).stackSize);
+    }
+
+    @Test
+    void conduitCopyRotatesSettingsAndNeverCopiesResourcesOrOwnership() {
+        NBTTagCompound source = new NBTTagCompound();
+        source.setInteger("energyStoredRF", 160);
+        source.setInteger("playerID", 23);
+        source.setIntArray("connections", new int[] { ForgeDirection.EAST.ordinal() });
+        source.setByteArray("conModes", new byte[] { 0, 1, 2, 3, 4, 5 });
+        source.setInteger("priority.EAST", 10);
+        source.setInteger("roundRobin", ForgeDirection.EAST.flag);
+        source.setBoolean("fluidLocked", true);
+        NBTTagCompound tank = new NBTTagCompound();
+        tank.setString("FluidName", "water");
+        tank.setInteger("Amount", 500);
+        source.setTag("tank", tank);
+
+        NBTTagCompound settings = EnderIOAnalysisResult.copySettings(source);
+        Transform mirror = new Transform();
+        mirror.flipX = true;
+        settings = EnderIOAnalysisResult.transformSettings(settings, mirror);
+        assertFalse(settings.hasKey("energyStoredRF"));
+        assertFalse(settings.hasKey("playerID"));
+        assertFalse(settings.hasKey("connections"));
+        assertEquals(10, settings.getInteger("priority.WEST"));
+        assertEquals(ForgeDirection.WEST.flag, settings.getInteger("roundRobin"));
+        assertArrayEquals(new byte[] { 0, 1, 2, 3, 5, 4 }, settings.getByteArray("conModes"));
+        assertEquals(0, settings.getCompoundTag("tank").getInteger("Amount"));
+        assertEquals("water", settings.getCompoundTag("tank").getString("FluidName"));
+        assertEquals(500, tank.getInteger("Amount"));
+    }
+
+    @Test
+    void conduitPasteKeepsDestinationGasButRejectsIncompatibleLockedFluid() {
+        NBTTagCompound destination = new NBTTagCompound();
+        NBTTagCompound tank = new NBTTagCompound();
+        tank.setInteger("amount", 200);
+        destination.setTag("tank", tank);
+        NBTTagCompound settings = new NBTTagCompound();
+        assertTrue(EnderIOAnalysisResult.retainBuffer(destination, settings));
+        assertEquals(200, settings.getCompoundTag("tank").getInteger("amount"));
+
+        tank.removeTag("amount");
+        tank.setString("FluidName", "lava");
+        tank.setInteger("Amount", 200);
+        NBTTagCompound copiedLock = new NBTTagCompound();
+        copiedLock.setString("FluidName", "water");
+        settings.setTag("tank", copiedLock);
+        settings.setBoolean("fluidLocked", true);
+        assertFalse(EnderIOAnalysisResult.retainBuffer(destination, settings));
+        assertEquals("water", settings.getCompoundTag("tank").getString("FluidName"));
+    }
+
+    @Test
+    void basicFluidPastePreservesEmptyTankTypeAndUpdatesTheNetworkLock() throws Throwable {
+        runEnderIOScenario("preservesEmptyTankTypeAndUpdatesTheNetworkLock");
+    }
+
+    @Test
+    void basicFluidPasteConnectsNewlyCompatibleNeighbor() throws Throwable {
+        runEnderIOScenario("connectsNewlyCompatibleNeighbor");
+    }
+
+    private static void runEnderIOScenario(String method) throws Throwable {
+        // Forge's fluid registry needs LaunchWrapper even without a game or mod loader.
+        String[] classpath = System.getProperty("java.class.path").split(File.pathSeparator);
+        URL[] urls = new URL[classpath.length];
+        for (int i = 0; i < classpath.length; i++) urls[i] = new File(classpath[i]).toURI().toURL();
+        try (LaunchClassLoader loader = new LaunchClassLoader(urls)) {
+            loader.loadClass(FluidPasteScenario.class.getName()).getMethod(method).invoke(null);
+        } catch (InvocationTargetException e) {
+            throw e.getCause();
+        }
+    }
+
+    public static class FluidPasteScenario {
+
+        static {
+            Loader.injectData("7", "10", "0", "1614", "1.7.10", "9.05", null, Collections.emptyList());
+            Bootstrap.func_151354_b();
+        }
+
+        public static void preservesEmptyTankTypeAndUpdatesTheNetworkLock() {
+            LiquidConduit existing = new LiquidConduit();
+            LiquidConduit neighbor = new LiquidConduit();
+            existing.conduitConnectionAdded(ForgeDirection.EAST);
+            neighbor.conduitConnectionAdded(ForgeDirection.WEST);
+            LiquidConduitNetwork network = new LiquidConduitNetwork();
+            for (LiquidConduit conduit : Arrays.asList(existing, neighbor)) {
+                conduit.connectionsChanged();
+                assertTrue(conduit.setNetwork(network));
+                network.getConduits().add(conduit);
+            }
+            network.setFluidType(new FluidStack(FluidRegistry.WATER, 0));
+            neighbor.getTank().setAmount(250);
+
+            LiquidConduit unlocked = new LiquidConduit();
+            unlocked.setConnectionMode(ForgeDirection.EAST, ConnectionMode.IN_OUT);
+            EnderIOAnalysisResult.applyBasicLiquidSettings(existing, unlocked);
+            assertEquals(ConnectionMode.IN_OUT, existing.getConnectionMode(ForgeDirection.EAST));
+            assertTrue(existing.containsConduitConnection(ForgeDirection.EAST));
+            assertEquals(0, existing.getTank().getFluidAmount());
+            assertEquals(FluidRegistry.WATER, existing.getTank().getFluid().getFluid());
+            // Ender IO's balancing subtracts from one tank and adds to the other.
+            neighbor.getTank().addAmount(-125);
+            existing.getTank().addAmount(125);
+            assertEquals(250, network.getTotalVolume());
+
+            NBTTagCompound lock = new NBTTagCompound();
+            lock.setBoolean("fluidLocked", true);
+            LiquidConduit locked = new LiquidConduit();
+            lock.setTag("tank", new FluidStack(FluidRegistry.LAVA, 0).writeToNBT(new NBTTagCompound()));
+            locked.readFromNBT(lock, TileConduitBundle.NBT_VERSION);
+            assertFalse(EnderIOAnalysisResult.canApplyBasicLiquidLock(existing, locked));
+
+            lock.setTag("tank", new FluidStack(FluidRegistry.WATER, 0).writeToNBT(new NBTTagCompound()));
+            locked.readFromNBT(lock, TileConduitBundle.NBT_VERSION);
+            assertTrue(EnderIOAnalysisResult.canApplyBasicLiquidLock(existing, locked));
+            EnderIOAnalysisResult.applyBasicLiquidSettings(existing, locked);
+            assertEquals(250, network.getTotalVolume());
+            assertTrue(neighbor.isFluidTypeLocked());
+            existing.getTank().setAmount(0);
+            neighbor.getTank().setAmount(0);
+            for (int tick = 0; tick < 41; tick++) network.doNetworkTick();
+            assertEquals(FluidRegistry.WATER, network.getFluidType().getFluid());
+
+            neighbor.getTank().setAmount(125);
+            EnderIOAnalysisResult.applyBasicLiquidSettings(existing, unlocked);
+            assertFalse(neighbor.isFluidTypeLocked());
+            assertFalse(existing.isFluidTypeLocked());
+            assertEquals(125, network.getTotalVolume());
+            assertEquals(FluidRegistry.WATER, existing.getTank().getFluid().getFluid());
+            neighbor.getTank().setAmount(0);
+            for (int tick = 0; tick < 41; tick++) network.doNetworkTick();
+            assertNull(network.getFluidType());
+
+            assertTrue(EnderIOAnalysisResult.canApplyBasicLiquidLock(existing, locked));
+            EnderIOAnalysisResult.applyBasicLiquidSettings(existing, locked);
+            assertEquals(FluidRegistry.WATER, neighbor.getTank().getFluid().getFluid());
+            assertEquals(0, network.getTotalVolume());
+        }
+
+        public static void connectsNewlyCompatibleNeighbor() throws ReflectiveOperationException {
+            // Ender IO checks optional mods, but this fixture skips Forge's mod discovery.
+            Field namedMods = Loader.class.getDeclaredField("namedMods");
+            namedMods.setAccessible(true);
+            namedMods.set(Loader.instance(), Collections.emptyMap());
+            EnderIO.itemLiquidConduit = ItemLiquidConduit.create();
+            Map<Integer, TileConduitBundle> bundles = new HashMap<>();
+            World world = new TestWorld() {
+
+                @Override
+                public TileEntity getTileEntity(int x, int y, int z) { return y == 0 && z == 0 ? bundles.get(x) : null; }
+
+                @Override
+                public boolean blockExists(int x, int y, int z) { return getTileEntity(x, y, z) != null; }
+
+                @Override
+                public void markBlockForUpdate(int x, int y, int z) {}
+            };
+            TileConduitBundle destination = addLockedConduit(world, bundles, 0, FluidRegistry.LAVA);
+            TileConduitBundle neighbor = addLockedConduit(world, bundles, 1, FluidRegistry.WATER);
+            TileConduitBundle source = addLockedConduit(world, bundles, 3, FluidRegistry.WATER);
+            addLockedConduit(world, bundles, 4, FluidRegistry.WATER);
+            assertTrue(source.getConduit(LiquidConduit.class).containsConduitConnection(ForgeDirection.EAST));
+            assertFalse(destination.getConduit(LiquidConduit.class).containsConduitConnection(ForgeDirection.EAST));
+
+            RecordingContext context = new RecordingContext();
+            context.tile = destination;
+            assertTrue(EnderIOAnalysisResult.analyze(source).apply(context));
+            LiquidConduit pasted = destination.getConduit(LiquidConduit.class);
+            assertTrue(pasted.containsConduitConnection(ForgeDirection.EAST));
+            assertTrue(neighbor.getConduit(LiquidConduit.class).containsConduitConnection(ForgeDirection.WEST));
+            assertEquals(FluidRegistry.WATER, pasted.getFluidType().getFluid());
+            assertTrue(pasted.isFluidTypeLocked());
+        }
+
+        private static TileConduitBundle addLockedConduit(World world, Map<Integer, TileConduitBundle> bundles, int x, Fluid fluid) {
+            TileConduitBundle bundle = new TileConduitBundle();
+            bundle.xCoord = x;
+            bundle.setWorldObj(world);
+            bundles.put(x, bundle);
+            LiquidConduit conduit = new LiquidConduit();
+            NBTTagCompound lock = new NBTTagCompound();
+            lock.setBoolean("fluidLocked", true);
+            lock.setTag("tank", new FluidStack(fluid, 0).writeToNBT(new NBTTagCompound()));
+            conduit.readFromNBT(lock, TileConduitBundle.NBT_VERSION);
+            bundle.addConduit(conduit);
+            return bundle;
+        }
+    }
+
+    @Test
+    void detachingABasicFluidConduitRequiresRoomInTheNeighbor() {
+        assertFalse(EnderIOAnalysisResult.canLoseLiquidConnection(2, 400));
+        assertTrue(EnderIOAnalysisResult.canLoseLiquidConnection(2, 250));
+        assertFalse(EnderIOAnalysisResult.canLoseLiquidConnection(1, 1));
+    }
+
+    @Test
+    void missingPumpLeavesFluidAttachmentWithoutUpgrade() {
+        Map<ItemStack, Integer> previous = GTCompat.pumpCoverRates;
+        Boolean wasLoaded = Translocator.isGT5uNHLoaded;
+        try {
+            GTCompat.pumpCoverRates = new HashMap<>();
+            Item pump = new Item();
+            GTCompat.pumpCoverRates.put(new ItemStack(pump), 128);
+            Translocator.isGT5uNHLoaded = true;
+            TileLiquidTranslocator existing = new TileLiquidTranslocator();
+            TileLiquidTranslocator replacement = new TileLiquidTranslocator();
+            replacement.createAttachment(2);
+            replacement.custom_fluid_rates[2] = 128;
+            RecordingContext context = new RecordingContext();
+            context.succeed = false;
+            new TranslocatorAnalysisResult().installPumps(context, existing, replacement);
+            assertEquals(0, replacement.custom_fluid_rates[2]);
+            assertEquals(1, context.warnings);
+            assertTrue(context.refunded.isEmpty());
+
+            replacement.custom_fluid_rates[2] = 128;
+            context.succeed = true;
+            new TranslocatorAnalysisResult().installPumps(context, existing, replacement);
+            assertEquals(128, replacement.custom_fluid_rates[2]);
+
+            existing.createAttachment(5);
+            existing.custom_fluid_rates[5] = 128;
+            context.succeed = false;
+            new TranslocatorAnalysisResult().installPumps(context, existing, replacement);
+            assertEquals(128, replacement.custom_fluid_rates[2]);
+            assertEquals(1, context.warnings);
+            assertTrue(context.refunded.isEmpty());
+
+            List<ItemStack> drops = new ArrayList<>();
+            TranslocatorAnalysisResult.collectPumpDrops(existing, drops);
+            assertEquals(1, drops.size());
+            assertEquals(pump, drops.get(0).getItem());
+
+            TranslocatorAnalysisResult plan = new TranslocatorAnalysisResult();
+            plan.liquid = true;
+            plan.data = new NBTTagCompound();
+            plan.data.setTag("atmt2", replacement.attachments[2].write(new NBTTagCompound()));
+            context.succeed = true;
+            assertTrue(plan.getRequiredItemsForNewBlock(context));
+            assertEquals(1, requested(context, pump));
+        } finally {
+            GTCompat.pumpCoverRates = previous;
+            Translocator.isGT5uNHLoaded = wasLoaded;
+        }
+    }
+
+    @Test
+    void fluidPasteInstallsTheAttachmentInTheWorldWithoutAMissingPump() {
+        TestWorld world = new TestWorld();
+        RecordingContext context = new RecordingContext() {
+
+            @Override
+            public TileEntity getTileEntity() { return world.destination; }
+
+            @Override
+            public World getWorld() { return world; }
+        };
+        TranslocatorAnalysisResult source = new TranslocatorAnalysisResult();
+        source.liquid = true;
+        source.data = new NBTTagCompound();
+        NBTTagCompound north = new NBTTagCompound();
+        north.setBoolean("invert_redstone", true);
+        north.setInteger("custom_fluid_rate", 128);
+        source.data.setTag("atmt2", north);
+
+        assertTrue(source.reserveForPlacement(context));
+        assertTrue(source.apply(context));
+        assertTrue(source.finishPlacement(context));
+        assertNotNull(world.destination.attachments[2]);
+        assertTrue(world.destination.attachments[2].invert_redstone);
+        assertEquals(0, world.destination.custom_fluid_rates[2]);
+        assertEquals(1, context.warnings);
+    }
+
+    private static class TestWorld extends World {
+
+        TileLiquidTranslocator destination = new TileLiquidTranslocator();
+        final TileLiquidTranslocator tank = new TileLiquidTranslocator();
+
+        TestWorld() {
+            super(null, "copy-test", null, new WorldSettings(0, WorldSettings.GameType.SURVIVAL, false, false, WorldType.DEFAULT), new Profiler());
+        }
+
+        @Override
+        protected IChunkProvider createChunkProvider() { throw new AssertionError("Test world should not load chunks"); }
+
+        @Override
+        protected int func_152379_p() { return 0; }
+
+        @Override
+        public Entity getEntityByID(int id) { return null; }
+
+        @Override
+        public boolean blockExists(int x, int y, int z) { return x == 0 && y == 0 && (z == 0 || z == -1); }
+
+        @Override
+        public Block getBlock(int x, int y, int z) { return Blocks.air; }
+
+        @Override
+        public int getBlockMetadata(int x, int y, int z) { return 1; }
+
+        @Override
+        public TileEntity getTileEntity(int x, int y, int z) { return z == -1 ? tank : destination; }
+
+        @Override
+        public void setTileEntity(int x, int y, int z, TileEntity tile) { destination = (TileLiquidTranslocator) tile; }
+
+        @Override
+        public void markTileEntityChunkModified(int x, int y, int z, TileEntity tile) {}
+
+        @Override
+        public void notifyBlocksOfNeighborChange(int x, int y, int z, Block block) {}
+    }
+
+    @Test
+    void allCopiedAttachmentsRequireSupport() {
+        TranslocatorAnalysisResult result = new TranslocatorAnalysisResult();
+        result.data = new NBTTagCompound();
+        result.data.setTag("atmt2", new NBTTagCompound());
+        result.data.setTag("atmt5", new NBTTagCompound());
+        assertFalse(result.hasSupport(side -> side != ForgeDirection.EAST));
+        assertTrue(result.hasSupport(side -> side == ForgeDirection.NORTH || side == ForgeDirection.EAST));
+    }
+
+    @Test
+    void missingComponentsAreNotReservedAndCancelledReservationIsRefundedOnce() {
+        Item base = new Item();
+        Item modifier = new Item();
+        TranslocatorAnalysisResult source = translocatorWithTwoAttachments(base, modifier);
+        RecordingContext context = new RecordingContext();
+        context.succeed = false;
+        assertFalse(source.reserveForPlacement(context));
+        assertTrue(context.refunded.isEmpty());
+
+        context.succeed = true;
+        assertTrue(source.reserveForPlacement(context));
+        assertFalse(source.finishPlacement(context));
+        assertEquals(3, context.refunded.size());
+        assertTrue(source.finishPlacement(context));
+        assertEquals(3, context.refunded.size());
+    }
+
+    @Test
+    void newTranslocatorPlanLeavesOneBaseItemToNormalBlockPlacement() {
+        Item base = new Item();
+        Item modifier = new Item();
+        TranslocatorAnalysisResult source = translocatorWithTwoAttachments(base, modifier);
+        RecordingContext context = new RecordingContext();
+
+        assertTrue(source.getRequiredItemsForNewBlock(context));
+        assertEquals(1, requested(context, base));
+        assertEquals(2, requested(context, modifier));
+        assertTrue(context.refunded.isEmpty());
+        assertEquals(4, source.materials.size());
+
+        context.succeed = false;
+        assertFalse(source.getRequiredItemsForNewBlock(context));
+        assertTrue(context.refunded.isEmpty());
+    }
+
+    @Test
+    void existingTranslocatorPlanCreditsOnlyInstalledAttachments() {
+        Item base = new Item();
+        Item modifier = new Item();
+        TranslocatorAnalysisResult source = translocatorWithTwoAttachments(base, modifier);
+        RecordingContext context = new RecordingContext();
+        TileItemTranslocator tile = new TileItemTranslocator();
+        context.tile = tile;
+
+        assertTrue(source.getRequiredItemsForExistingBlock(context));
+        assertEquals(2, requested(context, base));
+        assertEquals(2, requested(context, modifier));
+
+        tile.attachments[3] = tile.new ItemAttachment(3) {
+            @Override
+            public Collection<ItemStack> getDrops() {
+                return Collections.singletonList(new ItemStack(base));
+            }
+        };
+        assertTrue(source.getRequiredItemsForExistingBlock(context));
+        assertEquals(1, requested(context, base));
+        assertEquals(2, requested(context, modifier));
+        assertTrue(context.refunded.isEmpty());
+    }
+
+    private static TranslocatorAnalysisResult translocatorWithTwoAttachments(Item base, Item modifier) {
+        TranslocatorAnalysisResult result = new TranslocatorAnalysisResult();
+        // Native attachment drops list the base translocator first, followed by its modifiers.
+        for (Item item : new Item[] { base, modifier, base, modifier }) {
+            PortableItemStack material = new PortableItemStack();
+            material.itemStack = new ItemStack(item);
+            result.materials.add(material);
+        }
+        return result;
+    }
+
+    private static long requested(RecordingInventory inventory, Item item) {
+        return inventory.requested.stream().filter(stack -> stack.item == item).mapToLong(stack -> stack.stackSize).sum();
+    }
+
+    @Test
+    void replacementReusesExistingComponentsAndCoalescesMissingRequests() {
+        RecordingInventory inventory = new RecordingInventory();
+        Item item = new Item();
+        ItemStack existing = new ItemStack(item, 3);
+        ItemStack required = new ItemStack(item, 2);
+        assertTrue(inventory.tryReplaceItems(Arrays.asList(required, new ItemStack(item)), Arrays.asList(existing)));
+        assertTrue(inventory.requested.isEmpty());
+        assertTrue(inventory.refunded.isEmpty());
+        assertEquals(3, existing.stackSize);
+        assertEquals(2, required.stackSize);
+
+        inventory.tryReplaceItems(
+            Arrays.asList(new ItemStack(item), new ItemStack(item)),
+            Collections.emptyList()
+        );
+        assertEquals(1, inventory.requested.size());
+        assertEquals(2, inventory.requested.get(0).stackSize);
+    }
+
+    @Test
+    void replacementDoesNotReuseDifferentNbtOrRefundWhenConsumptionFails() {
+        RecordingInventory inventory = new RecordingInventory();
+        Item item = new Item();
+        ItemStack oldComponent = new ItemStack(item);
+        NBTTagCompound oldTag = new NBTTagCompound();
+        oldTag.setString("filter", "old");
+        oldComponent.setTagCompound(oldTag);
+        ItemStack required = new ItemStack(item);
+        NBTTagCompound newTag = new NBTTagCompound();
+        newTag.setString("filter", "new");
+        required.setTagCompound(newTag);
+
+        inventory.succeed = false;
+        assertFalse(inventory.tryReplaceItems(Arrays.asList(required), Arrays.asList(oldComponent)));
+        assertEquals(1, inventory.requested.size());
+        assertTrue(ItemStack.areItemStackTagsEqual(required, inventory.requested.get(0).getItemStack()));
+        assertTrue(inventory.refunded.isEmpty());
+        assertEquals(1, oldComponent.stackSize);
+    }
+
+    @Test
+    void translocatorMirrorKeepsFiltersAndDoesNotModifyTheOriginal() {
+        TranslocatorAnalysisResult source = new TranslocatorAnalysisResult();
+        source.data = new NBTTagCompound();
+        NBTTagCompound attachment = new NBTTagCompound();
+        attachment.setBoolean("fast", true);
+        NBTTagCompound filters = new NBTTagCompound();
+        filters.setString("item", "filter configuration");
+        attachment.setTag("filters", filters);
+        source.data.setTag("atmt5", attachment);
+        TranslocatorAnalysisResult copy = source.clone();
+        Transform mirror = new Transform();
+        mirror.flipX = true;
+        copy.transform(mirror);
+        assertTrue(source.data.hasKey("atmt5"));
+        assertFalse(copy.data.hasKey("atmt5"));
+        assertEquals(attachment, copy.data.getCompoundTag("atmt4"));
+        copy.data.getCompoundTag("atmt4").setBoolean("fast", false);
+        assertTrue(attachment.getBoolean("fast"));
+    }
+
+    private static class RecordingInventory implements IPseudoInventory {
+
+        boolean succeed = true;
+        List<BigItemStack> requested = Collections.emptyList();
+        List<BigItemStack> refunded = new ArrayList<>();
+
+        @Override
+        public BooleanObjectImmutablePair<List<BigItemStack>> tryConsumeItems(List<BigItemStack> items, int flags) {
+            assertEquals(0, flags);
+            requested = items;
+            return BooleanObjectImmutablePair.of(succeed, succeed ? items : null);
+        }
+
+        @Override
+        public void givePlayerItems(List<BigItemStack> items) {
+            refunded.addAll(items);
+        }
+
+        @Override
+        public void givePlayerFluids(List<BigFluidStack> fluids) {
+            throw new AssertionError("No fluids should be involved in component accounting");
+        }
+    }
+
+    private static class RecordingContext extends RecordingInventory implements IBlockApplyContext {
+
+        TileEntity tile;
+        int warnings;
+
+        @Override
+        public boolean tryConsumeItems(ItemStack... items) { return succeed; }
+
+        @Override
+        public void givePlayerItems(ItemStack... items) {
+            for (ItemStack item : items) {
+                BigItemStack stack = new BigItemStack();
+                stack.item = item.getItem();
+                stack.stackSize = item.stackSize;
+                refunded.add(stack);
+            }
+        }
+
+        @Override
+        public TileEntity getTileEntity() { return tile; }
+
+        @Override
+        public World getWorld() { throw new AssertionError("Material planning must not modify the world"); }
+
+        @Override
+        public int getX() { return 0; }
+
+        @Override
+        public int getY() { return 0; }
+
+        @Override
+        public int getZ() { return 0; }
+
+        @Override
+        public EntityPlayer getRealPlayer() { return null; }
+
+        @Override
+        public MMConfig getConfig() { return null; }
+
+        @Override
+        public boolean tryApplyAction(double complexity) { return true; }
+
+        @Override
+        public void warn(IChatComponent message) { warnings++; }
+
+        @Override
+        public void error(IChatComponent message) { throw new AssertionError(message); }
+    }
+}

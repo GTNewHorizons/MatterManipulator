@@ -188,6 +188,7 @@ public class BlockSpec implements ImmutableBlockSpec {
 
     @Override
     public int getBlockMeta() {
+        if (InteropConstants.FLUID_TRANSLOCATOR.matches(getBlock(), getItemMeta())) return getItemMeta();
         // noinspection ConstantValue
         return getItem() == null ? 0 : getItem().getMetadata(getItemMeta());
     }

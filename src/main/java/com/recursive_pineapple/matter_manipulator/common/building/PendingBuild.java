@@ -324,6 +324,7 @@ public class PendingBuild extends AbstractBuildable implements IBuildable {
         }
 
         int i = 0;
+        int skipped = 0;
         for (; i < toPlace.size(); i++) {
             PendingBlock pending = toPlace.get(i);
 
@@ -338,6 +339,7 @@ public class PendingBuild extends AbstractBuildable implements IBuildable {
             BlockSpec existing = BlockSpec.fromBlock(pooled, world, x, y, z);
 
             if (existing.equals(pending.spec)) {
+                skipped++;
                 // somehow the block already exists, despite us checking to make sure that this shouldn't happen
                 // just to be safe, we only consume the item when we actually place something
                 if (supportsConfiguring()) {
@@ -356,60 +358,91 @@ public class PendingBuild extends AbstractBuildable implements IBuildable {
                 break;
             }
 
-            // When swapping blocks, only notify the neighbours once the new block is in place, so that things
-            // attached to the old block (torches, wires, ...) don't pop off because they briefly see air
-            boolean replacing = !existing.isAir() && !pending.spec.isAir();
-
-            if (!existing.isAir()) {
-                removeBlock(world, x, y, z, existing, !replacing);
+            if (pending.translocator != null && !pending.hasTranslocatorSupport(world)) {
+                skipped++;
+                sendWarningToPlayer(player, pending.translocatorSupportWarning());
+                continue;
             }
 
-            if (!pending.spec.isAir()) {
-                Block block = pending.getBlock();
+            if (pending.enderIO == null && InteropConstants.EIO_CONDUIT.matches(pending.getBlock(), metadata)) {
+                skipped++;
+                continue;
+            }
+            var placement = pending.getPlacementIntegration();
+            applyContext.pendingBlock = pending;
+            if (placement != null && !placement.reserveForPlacement(applyContext)) {
+                skipped++;
+                sendWarningToPlayer(player, "mm.info.warning.missing_components");
+                continue;
+            }
 
-                if (pending.getItem() instanceof ItemBlock itemBlock && Block.getBlockFromItem(itemBlock) == block) {
-                    boolean placed = itemBlock.placeBlockAt(
-                        perBlock,
-                        player,
-                        player.worldObj,
-                        x,
-                        y,
-                        z,
-                        getDefaultPlaceSide(pending.spec).ordinal(),
-                        0,
-                        0,
-                        0,
-                        metadata
-                    );
+            try {
+                // When swapping blocks, only notify the neighbours once the new block is in place, so that things
+                // attached to the old block (torches, wires, ...) don't pop off because they briefly see air
+                boolean replacing = !existing.isAir() && !pending.spec.isAir();
 
-                    if (!placed && replacing) {
-                        world.notifyBlocksOfNeighborChange(x, y, z, existing.getBlock());
-                    }
-                } else {
-                    if (!world.setBlock(x, y, z, block, metadata, 3)) {
-                        if (replacing) {
+                if (!existing.isAir()) {
+                    removeBlock(world, x, y, z, existing, !replacing);
+                }
+
+                if (!pending.spec.isAir()) {
+                    Block block = pending.getBlock();
+
+                    if (pending.getItem() instanceof ItemBlock itemBlock && Block.getBlockFromItem(itemBlock) == block) {
+                        boolean placed = itemBlock.placeBlockAt(
+                            perBlock,
+                            player,
+                            player.worldObj,
+                            x,
+                            y,
+                            z,
+                            getDefaultPlaceSide(pending.spec).ordinal(),
+                            0,
+                            0,
+                            0,
+                            metadata
+                        );
+
+                        if (!placed && replacing) {
                             world.notifyBlocksOfNeighborChange(x, y, z, existing.getBlock());
                         }
+                        if (!placed && placement != null) {
+                            skipped++;
+                            if (world.getBlock(x, y, z) == block && extracted != null) extracted.stackSize -= perBlock.stackSize;
+                            continue;
+                        }
+                    } else {
+                        if (!world.setBlock(x, y, z, block, metadata, 3)) {
+                            skipped++;
+                            if (replacing) {
+                                world.notifyBlocksOfNeighborChange(x, y, z, existing.getBlock());
+                            }
 
-                        continue;
-                    }
+                            continue;
+                        }
 
-                    if (world.getBlock(x, y, z) == block) {
-                        block.onBlockPlacedBy(world, x, y, z, player, stack);
-                        block.onPostBlockPlaced(world, x, y, z, metadata);
+                        if (world.getBlock(x, y, z) == block) {
+                            block.onBlockPlacedBy(world, x, y, z, player, stack);
+                            block.onPostBlockPlaced(world, x, y, z, metadata);
+                        }
                     }
                 }
+
+                if (extracted != null) {
+                    extracted.stackSize -= perBlock.stackSize;
+                }
+
+                pending.apply(applyContext, world);
+                if (placement != null && !placement.finishPlacement(applyContext)) {
+                    skipped++;
+                    continue;
+                }
+                rememberP2POutputs(pending);
+
+                wirelessLinkFixer.tryApply(world, x, y, z);
+            } finally {
+                if (placement != null) placement.finishPlacement(applyContext);
             }
-
-            if (extracted != null) {
-                extracted.stackSize -= perBlock.stackSize;
-            }
-
-            applyContext.pendingBlock = pending;
-            pending.apply(applyContext, world);
-            rememberP2POutputs(pending);
-
-            wirelessLinkFixer.tryApply(world, x, y, z);
         }
 
         if (extracted != null && i < toPlace.size()) {
@@ -429,16 +462,18 @@ public class PendingBuild extends AbstractBuildable implements IBuildable {
         sendInfoToPlayer(
             player,
             "mm.info.placed_remaining",
-            i,
+            i - skipped,
             pendingBlocks.size()
         );
 
         if (extracted != null && extracted.stackSize >= perBlock.stackSize) {
-            // extra stuff left over somehow
-            MMMod.LOG.error(
-                "Didn't consume enough items! " + perBlock
-                    .getDisplayName() + "; expected to consume " + total + ", but consumed " + (total - extracted.stackSize)
-            );
+            long expectedLeftover = (long) (toPlace.size() - i + skipped) * perBlock.stackSize;
+            if (extracted.stackSize > expectedLeftover) {
+                MMMod.LOG.error(
+                    "Didn't consume enough items! " + perBlock
+                        .getDisplayName() + "; expected to consume " + total + ", but consumed " + (total - extracted.stackSize)
+                );
+            }
             givePlayerItems(extracted.toStacks().toArray(new ItemStack[0]));
         }
 

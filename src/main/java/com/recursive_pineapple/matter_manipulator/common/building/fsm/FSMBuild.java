@@ -136,6 +136,7 @@ public class FSMBuild extends FSM<FSMBuild.State, FSMBuild> {
 
     protected Deque<PendingBlock> toPlace;
     protected int toPlaceAmount;
+    protected int skippedReservedItems;
     protected int placeOperation;
     protected long lastPostMessageTick;
 
@@ -304,6 +305,7 @@ public class FSMBuild extends FSM<FSMBuild.State, FSMBuild> {
         if (toPlace == null) toPlace = new ArrayDeque<>();
 
         placedAmount = 0;
+        skippedReservedItems = 0;
         toPlaceAmount = toPlace.size();
         placeOperation = 0;
         shuffledWithoutProgress = 0;
@@ -553,6 +555,7 @@ public class FSMBuild extends FSM<FSMBuild.State, FSMBuild> {
         BlockSpec existing = BlockSpec.fromBlock(pooled, world, x, y, z);
 
         if (existing.equals(pending.spec)) {
+            skippedReservedItems++;
             // somehow the block already exists, despite us checking to make sure that this shouldn't happen
             // just to be safe, we only consume the item when we actually place something
             if (supportsConfiguring()) {
@@ -573,78 +576,101 @@ public class FSMBuild extends FSM<FSMBuild.State, FSMBuild> {
             return false;
         }
 
+        if (pending.translocator != null && !pending.hasTranslocatorSupport(world)) {
+            skippedReservedItems++;
+            sendWarningToPlayer(player, pending.translocatorSupportWarning());
+            return true;
+        }
+
+        if (pending.enderIO == null && InteropConstants.EIO_CONDUIT.matches(pending.getBlock(), metadata)) return true;
+        var placement = pending.getPlacementIntegration();
         // When swapping blocks, only notify the neighbours once the new block is in place, so that things
         // attached to the old block (torches, wires, ...) don't pop off because they briefly see air
         boolean replacing = !existing.isAir() && !pending.spec.isAir();
 
-        // Consume eu first before doing anything
-        if (!existing.isAir() && !buildable.tryConsumePower(stack, world, x, y, z, existing)) {
-            sendErrorToPlayer(player, "mm.info.error.out_of_eu");
-            toPlace.addFirst(pending);
-            placeOperation = toPlaceAmount;
-            return false;
+        applyContext.pendingBlock = pending;
+        if (placement != null && !placement.reserveForPlacement(applyContext)) {
+            skippedReservedItems++;
+            sendWarningToPlayer(player, "mm.info.warning.missing_components");
+            return true;
         }
 
-        if (!pending.spec.isAir() && !buildable.tryConsumePower(stack, world, x, y, z, pending.spec)) {
-            sendErrorToPlayer(player, "mm.info.error.out_of_eu");
-            toPlace.addFirst(pending);
-            placeOperation = toPlaceAmount;
-            return false;
-        }
+        try {
+            if (
+                (!existing.isAir() && !buildable.tryConsumePower(stack, world, x, y, z, existing)) ||
+                    (!pending.spec.isAir() && !buildable.tryConsumePower(stack, world, x, y, z, pending.spec))
+            ) {
+                sendErrorToPlayer(player, "mm.info.error.out_of_eu");
+                toPlace.addFirst(pending);
+                placeOperation = toPlaceAmount;
+                return false;
+            }
 
-        if (!existing.isAir()) {
-            buildable.removeBlock(world, x, y, z, existing, !replacing);
-        }
+            if (!existing.isAir()) {
+                buildable.removeBlock(world, x, y, z, existing, !replacing);
+            }
 
-        if (!pending.spec.isAir()) {
-            Block block = pending.getBlock();
+            if (!pending.spec.isAir()) {
+                Block block = pending.getBlock();
 
-            if (pending.getItem() instanceof ItemBlock itemBlock && Block.getBlockFromItem(itemBlock) == block) {
-                boolean placed = itemBlock.placeBlockAt(
-                    perBlock,
-                    player,
-                    player.worldObj,
-                    x,
-                    y,
-                    z,
-                    getDefaultPlaceSide(pending.spec).ordinal(),
-                    0,
-                    0,
-                    0,
-                    metadata
-                );
+                if (pending.getItem() instanceof ItemBlock itemBlock && Block.getBlockFromItem(itemBlock) == block) {
+                    boolean placed = itemBlock.placeBlockAt(
+                        perBlock,
+                        player,
+                        player.worldObj,
+                        x,
+                        y,
+                        z,
+                        getDefaultPlaceSide(pending.spec).ordinal(),
+                        0,
+                        0,
+                        0,
+                        metadata
+                    );
 
-                if (!placed && replacing) {
-                    world.notifyBlocksOfNeighborChange(x, y, z, existing.getBlock());
-                }
-            } else {
-                if (!world.setBlock(x, y, z, block, metadata, 3)) {
-                    if (replacing) {
+                    if (!placed && replacing) {
                         world.notifyBlocksOfNeighborChange(x, y, z, existing.getBlock());
                     }
+                    if (!placed && placement != null) {
+                        if (world.getBlock(x, y, z) == block && extracted != null) {
+                            extracted.stackSize -= perBlock.stackSize;
+                        } else {
+                            skippedReservedItems++;
+                        }
+                        return true;
+                    }
+                } else {
+                    if (!world.setBlock(x, y, z, block, metadata, 3)) {
+                        skippedReservedItems++;
+                        if (replacing) {
+                            world.notifyBlocksOfNeighborChange(x, y, z, existing.getBlock());
+                        }
 
-                    return true;
-                }
+                        return true;
+                    }
 
-                if (world.getBlock(x, y, z) == block) {
-                    block.onBlockPlacedBy(world, x, y, z, player, stack);
-                    block.onPostBlockPlaced(world, x, y, z, metadata);
+                    if (world.getBlock(x, y, z) == block) {
+                        block.onBlockPlacedBy(world, x, y, z, player, stack);
+                        block.onPostBlockPlaced(world, x, y, z, metadata);
+                    }
                 }
             }
+
+            if (extracted != null) {
+                extracted.stackSize -= perBlock.stackSize;
+            }
+
+            pending.apply(applyContext, world);
+            if (placement != null && !placement.finishPlacement(applyContext)) return true;
+            rememberP2POutputs(pending);
+            wirelessLinkFixer.tryApply(world, x, y, z);
+
+            placedAmount++;
+
+            return true;
+        } finally {
+            if (placement != null) placement.finishPlacement(applyContext);
         }
-
-        if (extracted != null) {
-            extracted.stackSize -= perBlock.stackSize;
-        }
-
-        applyContext.pendingBlock = pending;
-        pending.apply(applyContext, world);
-        rememberP2POutputs(pending);
-        wirelessLinkFixer.tryApply(world, x, y, z);
-
-        placedAmount++;
-
-        return true;
     }
 
     @FSM.Transition(from = State.NAMES.PLACE_BLOCK, to = State.NAMES.POST_PLACE)
@@ -687,7 +713,7 @@ public class FSMBuild extends FSM<FSMBuild.State, FSMBuild> {
 
         if (extracted != null && extracted.stackSize > 0) {
             long leftover = toPlace.size() * (long) perBlock.stackSize;
-            if (extracted.stackSize > leftover) {
+            if (extracted.stackSize > leftover + (long) skippedReservedItems * perBlock.stackSize) {
                 long placed = placedAmount * (long) perBlock.stackSize;
                 long total = toPlaceAmount * (long) perBlock.stackSize;
                 // extra stuff left over somehow

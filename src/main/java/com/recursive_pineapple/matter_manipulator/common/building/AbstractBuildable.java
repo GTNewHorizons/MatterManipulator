@@ -8,6 +8,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Iterator;
+import java.util.List;
 import java.util.function.BooleanSupplier;
 
 import net.minecraft.block.Block;
@@ -200,6 +201,7 @@ public class AbstractBuildable extends MMInventory {
             givePlayerFluids(new FluidStack(block.getMaterial() == Material.water ? FluidRegistry.WATER : FluidRegistry.LAVA, 1000));
         } else {
             ArrayList<ItemStack> items = block.getDrops(world, x, y, z, meta, 0);
+            if (Mods.Translocators.isModLoaded()) collectTranslocatorPumps(te, items);
             float chance = ForgeEventFactory.fireBlockHarvesting(items, world, block, x, y, z, meta, 0, 1, false, player);
 
             Iterator<ItemStack> iter = items.iterator();
@@ -221,6 +223,11 @@ public class AbstractBuildable extends MMInventory {
         } finally {
             givePlayerItems(BlockCaptureDrops.stopCapturingDrops(world).toArray(new ItemStack[0]));
         }
+    }
+
+    @Optional(Names.TRANSLOCATORS)
+    private static void collectTranslocatorPumps(TileEntity tile, List<ItemStack> drops) {
+        TranslocatorAnalysisResult.collectPumpDrops(tile, drops);
     }
 
     @Optional({
