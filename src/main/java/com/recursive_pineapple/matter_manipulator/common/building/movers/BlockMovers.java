@@ -16,6 +16,7 @@ public enum BlockMovers {
     @Optional(Names.GREG_TECH_NH)
     GT(GTBlockMover.INSTANCE),
 
+    Piston(PistonBlockMover.INSTANCE),
     Standard(StandardBlockMover.INSTANCE);
 
     public final BlockMover<?> blockMover;
