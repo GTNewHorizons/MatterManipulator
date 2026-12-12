@@ -1225,6 +1225,14 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
 
             if (world == state.config.coordA.getWorld()) {
                 move = movesTable.get(packedCoord);
+
+                // the block this move would have carried was broken mid move, so drop the move instead of
+                // snapshotting air and skipping the block being placed here
+                if (move != null && !move.snapshotted() && world.isAirBlock(x, y, z)) {
+                    movesTable.remove(packedCoord);
+                    movesDestTable.remove(move.destPack);
+                    move = null;
+                }
             }
 
             boolean isMoveSnapshotted = move != null && move.snapshotted();
