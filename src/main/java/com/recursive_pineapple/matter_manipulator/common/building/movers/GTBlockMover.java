@@ -136,14 +136,31 @@ public class GTBlockMover implements BlockMover<GTBlock> {
         IGregTechTileEntity igte = gtBlock.igte();
         IMetaTileEntity imte = gtBlock.mte();
 
+        ForgeDirection mainFacing = null;
+        ForgeDirection frontFacing = null;
+        ExtendedFacing extendedFacing = null;
+
         if (imte instanceof MTEBasicMachine bm) {
-            bm.setMainFacing(transform.apply(bm.mMainFacing));
+            mainFacing = bm.mMainFacing;
         }
 
         if (imte instanceof IAlignmentProvider provider) {
             IAlignment alignment = provider.getAlignment();
             if (alignment != null) {
-                ExtendedFacing facing = transform.apply(alignment.getExtendedFacing());
+                extendedFacing = alignment.getExtendedFacing();
+            }
+        } else {
+            frontFacing = MMUtils.nullIfUnknown(igte.getFrontFacing());
+        }
+
+        if (imte instanceof MTEBasicMachine bm && mainFacing != null) {
+            bm.setMainFacing(transform.apply(mainFacing));
+        }
+
+        if (imte instanceof IAlignmentProvider provider) {
+            IAlignment alignment = provider.getAlignment();
+            if (alignment != null && extendedFacing != null) {
+                ExtendedFacing facing = transform.apply(extendedFacing);
 
                 // maintenance hatches can be rotated but not flipped
                 if (!alignment.isNewExtendedFacingValid(facing)) {
@@ -162,11 +179,8 @@ public class GTBlockMover implements BlockMover<GTBlock> {
                     );
                 }
             }
-        } else {
-            ForgeDirection front = MMUtils.nullIfUnknown(igte.getFrontFacing());
-            if (front != null) {
-                igte.setFrontFacing(transform.apply(front));
-            }
+        } else if (frontFacing != null) {
+            igte.setFrontFacing(transform.apply(frontFacing));
         }
 
         // check for connections
