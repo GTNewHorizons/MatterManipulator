@@ -1,10 +1,12 @@
 package com.recursive_pineapple.matter_manipulator.common.building.movers;
 
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Iterator;
+import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
 
-import net.minecraft.inventory.IInventory;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.tileentity.TileEntity;
@@ -13,12 +15,12 @@ import net.minecraft.world.World;
 
 import net.minecraftforge.common.util.ForgeDirection;
 
-import appeng.api.implementations.tiles.ISegmentedInventory;
 import appeng.api.networking.IGridHost;
 import appeng.api.parts.IFacadeContainer;
 import appeng.api.parts.IFacadePart;
 import appeng.api.parts.IPart;
 import appeng.api.parts.IPartHost;
+import appeng.api.parts.PartItemStack;
 import appeng.api.util.DimensionalCoord;
 import appeng.items.parts.ItemFacade;
 import appeng.me.cluster.implementations.CraftingCPUCluster;
@@ -26,13 +28,12 @@ import appeng.tile.AEBaseTile;
 import appeng.tile.crafting.TileCraftingTile;
 import appeng.tile.networking.TileWirelessBase;
 
+import com.glodblock.github.common.item.ItemFluidPacket;
 import com.gtnewhorizon.gtnhlib.chat.customcomponents.ChatComponentItemName;
 import com.gtnewhorizon.gtnhlib.util.CoordinatePacker;
-import com.recursive_pineapple.matter_manipulator.common.building.AEPartData;
-import com.recursive_pineapple.matter_manipulator.common.building.InventoryAnalysis;
 import com.recursive_pineapple.matter_manipulator.common.building.PortableItemStack;
-import com.recursive_pineapple.matter_manipulator.common.building.providers.IItemProvider;
 import com.recursive_pineapple.matter_manipulator.common.items.manipulator.Transform;
+import com.recursive_pineapple.matter_manipulator.common.utils.BigFluidStack;
 import com.recursive_pineapple.matter_manipulator.common.utils.MMUtils;
 
 import it.unimi.dsi.fastutil.longs.Long2LongMap;
@@ -157,8 +158,11 @@ public class AEBlockMover extends StandardBlockMover {
         if (tile instanceof IPartHost partHost) {
             IFacadeContainer facadeContainer = partHost.getFacadeContainer();
 
-            AEPartData[] aeParts = new AEPartData[ForgeDirection.VALID_DIRECTIONS.length];
+            ItemStack[] aePartsStack = new ItemStack[ForgeDirection.VALID_DIRECTIONS.length];
+            NBTTagCompound[] aePartsNBT = new NBTTagCompound[ForgeDirection.VALID_DIRECTIONS.length];
+            List<ItemStack>[] aePartsDrops = new List[ForgeDirection.VALID_DIRECTIONS.length];
             ForgeDirection[] aePartsDir = new ForgeDirection[ForgeDirection.VALID_DIRECTIONS.length];
+
             PortableItemStack[] aeFacades = new PortableItemStack[ForgeDirection.VALID_DIRECTIONS.length];
             ForgeDirection[] aeFacadesDir = new ForgeDirection[ForgeDirection.VALID_DIRECTIONS.length];
 
@@ -169,9 +173,18 @@ public class AEBlockMover extends StandardBlockMover {
                     ForgeDirection newDir = transform.apply(dir);
 
                     aePartsDir[dir.ordinal()] = newDir;
-                    aeParts[newDir.ordinal()] = new AEPartData(part);
 
                     if (dir != newDir) {
+                        aePartsStack[newDir.ordinal()] = part.getItemStack(PartItemStack.Network);
+
+                        NBTTagCompound nbt = new NBTTagCompound();
+                        part.writeToNBT(nbt);
+                        aePartsNBT[newDir.ordinal()] = nbt;
+
+                        List<ItemStack> drops = new ArrayList<>();
+                        part.getDrops(drops, true);
+                        aePartsDrops[newDir.ordinal()] = drops;
+
                         partHost.removePart(dir, true);
                     }
                 }
@@ -195,15 +208,14 @@ public class AEBlockMover extends StandardBlockMover {
             for (ForgeDirection dir : ForgeDirection.VALID_DIRECTIONS) {
                 if (aePartsDir[dir.ordinal()] == dir) continue;
 
-                AEPartData data = aeParts[dir.ordinal()];
-                ItemStack partStack = data != null ? data.mPart.toStack() : null;
-
+                ItemStack partStack = aePartsStack[dir.ordinal()];
                 if (partStack == null) continue;
 
+                List<ItemStack> drops = aePartsDrops[dir.ordinal()];
+
                 if (!partHost.canAddPart(partStack, dir)) {
-                    refundUpgrades(ctx, data.mAEUpgrades);
-                    refundPatterns(ctx, data.mAEPatterns);
                     ctx.givePlayerItems(partStack);
+                    refundDrops(ctx, drops);
                     ctx.error(
                         new ChatComponentTranslation(
                             "mm.info.error.invalid_location",
@@ -215,76 +227,23 @@ public class AEBlockMover extends StandardBlockMover {
                 }
 
                 if (partHost.addPart(partStack, dir, ctx.getRealPlayer()) == null) {
-                    refundUpgrades(ctx, data.mAEUpgrades);
-                    refundPatterns(ctx, data.mAEPatterns);
                     ctx.givePlayerItems(partStack);
+                    refundDrops(ctx, drops);
                     continue;
                 }
 
                 IPart part = partHost.getPart(dir);
-
-                if (part instanceof ISegmentedInventory inv) {
-                    // Apply upgrades and patterns
-
-                    if (data.mAEUpgrades != null) {
-                        IInventory upgrades = inv.getInventoryByName("upgrades");
-
-                        if (upgrades != null) {
-                            for (int i = 0; i < upgrades.getSizeInventory(); i++) {
-                                upgrades.setInventorySlotContents(i, null);
-                            }
-
-                            for (int i = 0; i < data.mAEUpgrades.length; i++) {
-                                if (i >= upgrades.getSizeInventory()) break;
-
-                                PortableItemStack ps = data.mAEUpgrades[i];
-                                upgrades.setInventorySlotContents(i, ps.toStack());
-                            }
-                        } else {
-                            refundUpgrades(ctx, data.mAEUpgrades);
-                        }
-
-                        data.mAEUpgrades = null;
-                    }
-
-                    if (data.mAEPatterns != null) {
-                        IInventory patterns = inv.getInventoryByName("patterns");
-
-                        if (patterns != null) {
-                            for (int i = 0; i < patterns.getSizeInventory(); i++) {
-                                patterns.setInventorySlotContents(i, null);
-                            }
-
-                            for (int i = 0; i < data.mAEPatterns.mItems.length; i++) {
-                                if (i >= patterns.getSizeInventory()) break;
-
-                                IItemProvider provider = data.mAEPatterns.mItems[i];
-                                if (provider == null) continue;
-
-                                ItemStack stack = provider.getStack(ctx, false);
-                                patterns.setInventorySlotContents(i, stack);
-                            }
-                        } else {
-                            refundPatterns(ctx, data.mAEPatterns);
-                        }
-
-                        data.mAEPatterns = null;
-                    }
-                }
-
-                data.updatePart(ctx, partHost, dir);
+                part.readFromNBT(aePartsNBT[dir.ordinal()]);
             }
 
             for (ForgeDirection dir : ForgeDirection.VALID_DIRECTIONS) {
                 if (aeFacadesDir[dir.ordinal()] == dir) continue;
 
-                facadeContainer.removeFacade(partHost, dir);
-
                 PortableItemStack facade = aeFacades[dir.ordinal()];
-
                 if (facade == null) continue;
-
                 if (!(facade.getItem() instanceof ItemFacade itemFacade)) continue;
+
+                facadeContainer.removeFacade(partHost, dir);
 
                 IFacadePart facadePart = itemFacade.createPartFromItemStack(facade.toStack(), dir);
 
@@ -297,22 +256,14 @@ public class AEBlockMover extends StandardBlockMover {
         }
     }
 
-    private void refundUpgrades(MoveApplyContext ctx, PortableItemStack[] upgrades) {
-        if (upgrades == null) return;
-
-        for (PortableItemStack ps : upgrades) {
-            ctx.givePlayerItems(ps.toStack());
-        }
-    }
-
-    private void refundPatterns(MoveApplyContext ctx, InventoryAnalysis patterns) {
-        if (patterns == null) return;
-
-        for (IItemProvider provider : patterns.mItems) {
-            if (provider == null) continue;
-
-            ItemStack stack = provider.getStack(ctx, false);
-            ctx.givePlayerItems(stack);
+    protected void refundDrops(MoveApplyContext ctx, List<ItemStack> drops) {
+        for (ItemStack is : drops) {
+            if (is.getItem() instanceof ItemFluidPacket) {
+                BigFluidStack bfs = BigFluidStack.create(ItemFluidPacket.getFluidAEStack(is));
+                ctx.givePlayerFluids(Collections.singletonList(bfs));
+            } else {
+                ctx.givePlayerItems(is);
+            }
         }
     }
 
