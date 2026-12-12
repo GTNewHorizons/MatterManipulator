@@ -19,6 +19,8 @@ import net.minecraft.block.BlockDirectional;
 import net.minecraft.block.BlockDoor;
 import net.minecraft.block.BlockDoublePlant;
 import net.minecraft.block.BlockLever;
+import net.minecraft.block.BlockPistonBase;
+import net.minecraft.block.BlockPistonExtension;
 import net.minecraft.block.BlockSign;
 import net.minecraft.block.BlockTorch;
 import net.minecraft.block.BlockTrapDoor;
@@ -32,6 +34,7 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.profiler.Profiler;
 import net.minecraft.tileentity.TileEntity;
+import net.minecraft.util.Facing;
 import net.minecraft.util.IChatComponent;
 import net.minecraft.world.IWorldAccess;
 import net.minecraft.world.World;
@@ -1245,6 +1248,7 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
                 }
             }
 
+            if (pooledSpec.getBlock() instanceof BlockPistonExtension) onRemovePistonHead(x, y, z);
             worldBuildable.removeBlock(world, x, y, z, pooledSpec, false);
 
             if (move != null && !isMoveSnapshotted) {
@@ -1447,6 +1451,25 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
             if (move != null && !move.snapshotted() && blockIn.getMaterial() == Material.piston && eventId == 0) return;
 
             world.addBlockEvent(x, y, z, blockIn, eventId, eventParameter);
+        }
+
+        protected void onRemovePistonHead(int x, int y, int z) {
+            int meta = getBlockMetadata(x, y, z);
+
+            int i1 = Facing.oppositeSide[BlockPistonExtension.getDirectionMeta(meta)];
+            x += Facing.offsetsXForSide[i1];
+            y += Facing.offsetsYForSide[i1];
+            z += Facing.offsetsZForSide[i1];
+
+            Block block = getBlock(x, y, z);
+
+            if (block == Blocks.piston || block == Blocks.sticky_piston) {
+                meta = getBlockMetadata(x, y, z);
+
+                if (BlockPistonBase.isExtended(meta)) {
+                    setBlock(x, y, z, Blocks.air, 0, 2);
+                }
+            }
         }
     }
 
