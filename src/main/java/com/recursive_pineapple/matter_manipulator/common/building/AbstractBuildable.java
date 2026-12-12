@@ -95,6 +95,12 @@ public class AbstractBuildable extends MMInventory {
 
     protected static final double EU_PER_BLOCK = 128.0, TE_PENALTY = 16.0, EU_DISTANCE_EXP = 1.25;
 
+    public boolean tryConsumePlacementPower(ItemStack stack, World world, PendingBlock pending, ImmutableBlockSpec existing) {
+        int x = pending.x, y = pending.y, z = pending.z;
+        return (existing.isAir() || tryConsumePower(stack, world, x, y, z, existing)) &&
+            (pending.spec.isAir() || tryConsumePower(stack, world, x, y, z, pending.spec));
+    }
+
     public boolean tryConsumePower(ItemStack stack, World world, int x, int y, int z, ImmutableBlockSpec spec) {
         int hardness = (int) spec.getBlock().getBlockHardness(world, x, y, z);
 

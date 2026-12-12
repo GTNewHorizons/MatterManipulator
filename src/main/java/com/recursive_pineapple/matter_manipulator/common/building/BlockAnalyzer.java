@@ -95,8 +95,8 @@ public class BlockAnalyzer {
 
             if (checkTiles) {
                 pending.analyze(world.getTileEntity(voxel.x, voxel.y, voxel.z), PendingBlock.ANALYZE_ALL & ~PendingBlock.ANALYZE_ARCH);
+                if (pending.enderIO == null && InteropConstants.EIO_CONDUIT.matches(spec.getBlock(), spec.getBlockMeta())) continue;
             }
-            if (pending.enderIO == null && InteropConstants.EIO_CONDUIT.matches(spec.getBlock(), spec.getBlockMeta())) continue;
 
             // Multiparts holding wires, gates and the like depend on adjacent blocks for support, so they must be
             // placed after regular blocks. Ones with only microblocks are solid and can be that support.
@@ -360,7 +360,9 @@ public class BlockAnalyzer {
 
         BlockSpec pooled = new BlockSpec();
 
-        for (PendingBlock block : blocks) {
+        List<PendingBlock> ordered = new ArrayList<>(blocks);
+        PendingBlock.sortInBuildOrder(ordered);
+        for (PendingBlock block : ordered) {
             if (block.isInWorld(context.world)) {
                 boolean isNew = true;
 

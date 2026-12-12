@@ -162,7 +162,7 @@ public class PendingBuild extends AbstractBuildable implements IBuildable {
 
             // if this block is different from the last one, stop checking blocks
             // since the pending blocks are sorted by their contained block, this is usually true
-            if (!toPlace.isEmpty() && !next.spec.isEquivalent(toPlace.get(0).spec)) {
+            if (!toPlace.isEmpty() && !next.canBatchWith(toPlace.get(0))) {
                 break;
             }
 
@@ -222,16 +222,9 @@ public class PendingBuild extends AbstractBuildable implements IBuildable {
             }
 
             // if there's an existing block then remove it if possible
-            if (!existing.getBlock().isAir(world, x, y, z)) {
-                if (!state.hasCap(ItemMatterManipulator.ALLOW_REMOVING)) {
-                    takePendingBlock();
-                    continue;
-                }
-
-                if (!tryConsumePower(stack, world, x, y, z, existing.spec)) {
-                    sendErrorToPlayer(player, "mm.info.error.out_of_eu");
-                    break;
-                }
+            if (!existing.getBlock().isAir(world, x, y, z) && !state.hasCap(ItemMatterManipulator.ALLOW_REMOVING)) {
+                takePendingBlock();
+                continue;
             }
 
             proxiedWorld.airX = x;
@@ -244,11 +237,6 @@ public class PendingBuild extends AbstractBuildable implements IBuildable {
                 pendingBlocks.addLast(pendingBlocks.removeFirst());
                 shuffledWithoutProgress++;
                 continue;
-            }
-
-            if (!tryConsumePower(stack, world, x, y, z, next.spec)) {
-                sendErrorToPlayer(player, "mm.info.error.out_of_eu");
-                break;
             }
 
             long coord = CoordinatePacker.pack(x, y, z);
@@ -358,25 +346,19 @@ public class PendingBuild extends AbstractBuildable implements IBuildable {
                 break;
             }
 
-            if (pending.translocator != null && !pending.hasTranslocatorSupport(world)) {
-                skipped++;
-                sendWarningToPlayer(player, pending.translocatorSupportWarning());
-                continue;
-            }
-
-            if (pending.enderIO == null && InteropConstants.EIO_CONDUIT.matches(pending.getBlock(), metadata)) {
-                skipped++;
-                continue;
-            }
             var placement = pending.getPlacementIntegration();
             applyContext.pendingBlock = pending;
-            if (placement != null && !placement.reserveForPlacement(applyContext)) {
+            if (!pending.reservePlacementComponents(applyContext)) {
                 skipped++;
-                sendWarningToPlayer(player, "mm.info.warning.missing_components");
                 continue;
             }
 
             try {
+                if (!tryConsumePlacementPower(stack, world, pending, existing)) {
+                    sendErrorToPlayer(player, "mm.info.error.out_of_eu");
+                    break;
+                }
+
                 // When swapping blocks, only notify the neighbours once the new block is in place, so that things
                 // attached to the old block (torches, wires, ...) don't pop off because they briefly see air
                 boolean replacing = !existing.isAir() && !pending.spec.isAir();

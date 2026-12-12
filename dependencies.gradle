@@ -96,9 +96,7 @@ dependencies {
         }
     };
 
-    addCompat(ae2, "com.github.GTNewHorizons:WanionLib:1.10.1:dev")
-    addCompat(ae2, "com.github.GTNewHorizons:AE2FluidCraft-Rework:1.5.113-gtnh:dev")
-    addCompat(ae2, "com.github.GTNewHorizons:Applied-Energistics-2-Unofficial:rv3-beta-999-GTNH:dev")
+    addCompat(ae2, "com.github.GTNewHorizons:Applied-Energistics-2-NH:1.0.23:dev")
 
     addCompat(arch, "com.github.GTNewHorizons:ArchitectureCraft:1.12.19")
     addCompat(carpenters, "com.github.GTNewHorizons:CarpentersBlocks:3.7.3-GTNH")
@@ -109,18 +107,18 @@ dependencies {
     compileOnly("curse.maven:mekanism-268560:2475797") { transitive = false }
     addCompat(eio, "curse.maven:cofh-lib-220333:2388748")
     addCompat(eio, "com.github.GTNewHorizons:EnderIO:2.10.49:dev")
-    testImplementation("com.github.GTNewHorizons:EnderIO:2.10.49:dev")
+    testImplementation(group: "com.github.GTNewHorizons", name: "EnderIO", classifier: "dev")
     // Ender IO's conduit classes reference these optional APIs without Forge's class stripping in JUnit.
     testRuntimeOnly("com.github.GTNewHorizons:Chisel:2.17.34-GTNH:dev") { transitive = false }
     testRuntimeOnly("curse.maven:minefactory-reloaded-66672:2366150") { transitive = false }
     testRuntimeOnly(rfg.deobf("maven.modrinth:immibis-core:59.1.4"))
-    testImplementation("com.github.GTNewHorizons:OpenComputers:1.12.71-GTNH:dev") { transitive = false }
-    testImplementation("com.github.GTNewHorizons:Applied-Energistics-2-Unofficial:rv3-beta-999-GTNH:api") { transitive = false }
+    testImplementation(group: "com.github.GTNewHorizons", name: "OpenComputers", classifier: "dev") { transitive = false }
+    testImplementation(group: "com.github.GTNewHorizons", name: "Applied-Energistics-2-NH", classifier: "dev") { transitive = false }
     testImplementation("curse.maven:mekanism-268560:2475797") { transitive = false }
     testImplementation(rfg.deobf("maven.modrinth:immibis-microblocks:59.1.2"))
     addCompat(eio, "com.github.GTNewHorizons:EnderStorage:1.8.7:dev")
     compileOnly("com.github.GTNewHorizons:Translocators:1.4.5:dev")
-    testImplementation("com.github.GTNewHorizons:Translocators:1.4.5:dev")
+    testImplementation(group: "com.github.GTNewHorizons", name: "Translocators", classifier: "dev")
 
     addCompat(xu, rfg.deobf("curse.maven:extra-utilities-225561:2264384"))
 
@@ -136,10 +134,9 @@ dependencies {
 
     addCompat(ic2, "net.industrial-craft:industrialcraft-2:2.2.828-experimental:dev")
 
-    addCompat(oc, "com.github.GTNewHorizons:OpenComputers:1.12.71-GTNH:dev")
+    addCompat(oc, "com.github.GTNewHorizons:OpenComputers:1.13.4-GTNH:dev")
 
     addCompat(tc, "thaumcraft:Thaumcraft:1.7.10-4.2.3.5:dev")
-    addCompat(tc, "com.github.GTNewHorizons:ThaumicEnergistics:1.7.65-GTNH:dev")
 
     compileOnly("curse.maven:computercraft-67504:2269339", { transitive = false })
     addCompat(tc, "com.github.GTNewHorizons:ThaumicTinkerer:2.12.33:dev")
@@ -147,6 +144,10 @@ dependencies {
 
     addCompat(waila, "com.github.GTNewHorizons:waila:1.19.34:dev")
 }
+
+// Exercise the compatibility APIs that main actually resolves, including transitive version upgrades.
+configurations.testCompileClasspath.shouldResolveConsistentlyWith(configurations.compileClasspath)
+configurations.testRuntimeClasspath.shouldResolveConsistentlyWith(configurations.compileClasspath)
 
 // deps may transitively add Baubles, so we replace it
 project.getConfigurations()

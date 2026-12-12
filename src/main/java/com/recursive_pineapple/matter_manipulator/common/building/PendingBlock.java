@@ -348,18 +348,31 @@ public class PendingBlock extends Location {
         p.put(prop, dir.name().toLowerCase());
     }
 
-    @Optional(Names.TRANSLOCATORS)
-    public boolean hasTranslocatorSupport(World world) {
-        return translocator == null || ((TranslocatorAnalysisResult) translocator).hasSupport(world, x, y, z);
-    }
-
-    @Optional(Names.TRANSLOCATORS)
-    public String translocatorSupportWarning() {
-        return ((TranslocatorAnalysisResult) translocator).supportWarning();
-    }
-
     public ITileAnalysisIntegration getPlacementIntegration() {
         return translocator != null ? translocator : enderIO;
+    }
+
+    public boolean canBatchWith(PendingBlock other) {
+        // A translocator's extra attachments use the same item as its base.
+        return translocator == null && other.translocator == null && spec.isEquivalent(other.spec);
+    }
+
+    public boolean reservePlacementComponents(IBlockApplyContext context) {
+        if (translocator != null && !checkTranslocatorSupport(context)) return false;
+        if (enderIO == null && InteropConstants.EIO_CONDUIT.matches(getBlock(), spec.getBlockMeta())) return false;
+
+        ITileAnalysisIntegration placement = getPlacementIntegration();
+        if (placement == null || placement.reserveForPlacement(context)) return true;
+        context.warn(new ChatComponentTranslation("mm.info.warning.missing_components"));
+        return false;
+    }
+
+    @Optional(Names.TRANSLOCATORS)
+    private boolean checkTranslocatorSupport(IBlockApplyContext context) {
+        TranslocatorAnalysisResult analysis = (TranslocatorAnalysisResult) translocator;
+        if (analysis.hasSupport(context.getWorld(), x, y, z)) return true;
+        context.warn(new ChatComponentTranslation(analysis.supportWarning()));
+        return false;
     }
 
     public boolean apply(IBlockApplyContext context, World world) {
@@ -559,6 +572,11 @@ public class PendingBlock extends Location {
         sortKey = new PendingBlockSortKey(this);
     }
 
+    public static void sortInBuildOrder(List<PendingBlock> blocks) {
+        blocks.forEach(PendingBlock::generateSortKey);
+        blocks.sort(Comparator.comparing(block -> block.sortKey));
+    }
+
     public static class PendingBlockSortKey implements Comparable<PendingBlockSortKey> {
 
         private final int buildOrder;
@@ -633,10 +651,12 @@ public class PendingBlock extends Location {
             }
 
             if ((flags & ANALYZE_TRANSLOCATOR) != 0 && Mods.Translocators.isModLoaded()) {
-                this.translocator = analyzeTranslocator(te);
+                this.translocator = getBlock() == te.getBlockType() && spec.getBlockMeta() == te.getBlockMetadata() ?
+                    analyzeTranslocator(te) :
+                    null;
             }
             if ((flags & ANALYZE_ENDER_IO) != 0 && Mods.EnderIO.isModLoaded()) {
-                this.enderIO = analyzeEnderIO(te);
+                this.enderIO = getBlock() == te.getBlockType() ? analyzeEnderIO(te) : null;
             }
 
             // Microcontroller parts are copied with the item (see MicrocontrollerCompat), not as an inventory

@@ -360,7 +360,7 @@ public class FSMBuild extends FSM<FSMBuild.State, FSMBuild> {
 
         // if this block is different from the last one, stop checking blocks
         // since the pending blocks are sorted by their contained block, this is usually true
-        if (!toPlace.isEmpty() && !block.spec.isEquivalent(toPlace.getFirst().spec)) {
+        if (!toPlace.isEmpty() && !block.canBatchWith(toPlace.getFirst())) {
             pendingBlocks.addFirst(block);
             placeBudget = 0;
             return true;
@@ -576,30 +576,19 @@ public class FSMBuild extends FSM<FSMBuild.State, FSMBuild> {
             return false;
         }
 
-        if (pending.translocator != null && !pending.hasTranslocatorSupport(world)) {
-            skippedReservedItems++;
-            sendWarningToPlayer(player, pending.translocatorSupportWarning());
-            return true;
-        }
-
-        if (pending.enderIO == null && InteropConstants.EIO_CONDUIT.matches(pending.getBlock(), metadata)) return true;
         var placement = pending.getPlacementIntegration();
         // When swapping blocks, only notify the neighbours once the new block is in place, so that things
         // attached to the old block (torches, wires, ...) don't pop off because they briefly see air
         boolean replacing = !existing.isAir() && !pending.spec.isAir();
 
         applyContext.pendingBlock = pending;
-        if (placement != null && !placement.reserveForPlacement(applyContext)) {
+        if (!pending.reservePlacementComponents(applyContext)) {
             skippedReservedItems++;
-            sendWarningToPlayer(player, "mm.info.warning.missing_components");
             return true;
         }
 
         try {
-            if (
-                (!existing.isAir() && !buildable.tryConsumePower(stack, world, x, y, z, existing)) ||
-                    (!pending.spec.isAir() && !buildable.tryConsumePower(stack, world, x, y, z, pending.spec))
-            ) {
+            if (!buildable.tryConsumePlacementPower(stack, world, pending, existing)) {
                 sendErrorToPlayer(player, "mm.info.error.out_of_eu");
                 toPlace.addFirst(pending);
                 placeOperation = toPlaceAmount;

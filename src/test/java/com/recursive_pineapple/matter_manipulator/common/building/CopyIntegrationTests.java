@@ -18,12 +18,15 @@ import java.util.Collections;
 import java.util.List;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.UUID;
 
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.block.Block;
+import net.minecraft.block.material.Material;
 import net.minecraft.entity.Entity;
 import net.minecraft.init.Blocks;
 import net.minecraft.init.Bootstrap;
+import net.minecraft.init.Items;
 import net.minecraft.launchwrapper.LaunchClassLoader;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
@@ -31,7 +34,10 @@ import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.profiler.Profiler;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.IChatComponent;
+import net.minecraft.util.ChunkCoordinates;
 import net.minecraft.world.World;
+import net.minecraft.world.WorldProvider;
+import net.minecraft.world.WorldProviderSurface;
 import net.minecraft.world.WorldSettings;
 import net.minecraft.world.WorldType;
 import net.minecraft.world.chunk.IChunkProvider;
@@ -42,10 +48,14 @@ import net.minecraftforge.fluids.FluidRegistry;
 import net.minecraftforge.fluids.FluidStack;
 
 import com.recursive_pineapple.matter_manipulator.common.building.BlockAnalyzer.IBlockApplyContext;
+import com.mojang.authlib.GameProfile;
+import com.recursive_pineapple.matter_manipulator.common.items.manipulator.Location;
 import com.recursive_pineapple.matter_manipulator.common.items.manipulator.MMConfig;
+import com.recursive_pineapple.matter_manipulator.common.items.manipulator.MMState;
 import com.recursive_pineapple.matter_manipulator.common.items.manipulator.Transform;
 import com.recursive_pineapple.matter_manipulator.common.utils.BigFluidStack;
 import com.recursive_pineapple.matter_manipulator.common.utils.BigItemStack;
+import com.recursive_pineapple.matter_manipulator.common.utils.ItemId;
 
 import org.junit.jupiter.api.Test;
 
@@ -53,6 +63,8 @@ import codechicken.translocator.TileItemTranslocator;
 import codechicken.translocator.TileLiquidTranslocator;
 import codechicken.translocator.GTCompat;
 import codechicken.translocator.Translocator;
+import codechicken.translocator.BlockTranslocator;
+import codechicken.translocator.ItemTranslocator;
 import crazypants.enderio.EnderIO;
 import crazypants.enderio.conduit.ConnectionMode;
 import crazypants.enderio.conduit.TileConduitBundle;
@@ -60,6 +72,11 @@ import crazypants.enderio.conduit.liquid.ItemLiquidConduit;
 import crazypants.enderio.conduit.liquid.LiquidConduit;
 import crazypants.enderio.conduit.liquid.LiquidConduitNetwork;
 import cpw.mods.fml.common.Loader;
+import cpw.mods.fml.common.LoadController;
+import cpw.mods.fml.common.DummyModContainer;
+import cpw.mods.fml.common.ModContainer;
+import cpw.mods.fml.common.ModMetadata;
+import cpw.mods.fml.common.registry.GameRegistry;
 import it.unimi.dsi.fastutil.booleans.BooleanObjectImmutablePair;
 
 class CopyIntegrationTests {
@@ -143,6 +160,11 @@ class CopyIntegrationTests {
     @Test
     void basicFluidPasteConnectsNewlyCompatibleNeighbor() throws Throwable {
         runEnderIOScenario("connectsNewlyCompatibleNeighbor");
+    }
+
+    @Test
+    void copyModesKeepTheirBuildRules() throws Throwable {
+        runEnderIOScenario("copyModesKeepTheirBuildRules");
     }
 
     private static void runEnderIOScenario(String method) throws Throwable {
@@ -259,6 +281,110 @@ class CopyIntegrationTests {
             assertTrue(pasted.isFluidTypeLocked());
         }
 
+        public static void copyModesKeepTheirBuildRules() throws ReflectiveOperationException {
+            Map<String, ModContainer> mods = new HashMap<>();
+            setField(Loader.class, Loader.instance(), "namedMods", mods);
+            LoadController controller = new LoadController(Loader.instance());
+            setField(Loader.class, Loader.instance(), "modController", controller);
+            setField(LoadController.class, controller, "activeContainer", addMod(mods, "EnderIO"));
+            EnderIO.itemLiquidConduit = ItemLiquidConduit.create();
+            Block conduitBlock = new Block(Material.iron) {};
+            GameRegistry.registerBlock(conduitBlock, "blockConduitBundle");
+            setField(LoadController.class, controller, "activeContainer", addMod(mods, "Translocator"));
+            Translocator.blockTranslocator = new BlockTranslocator();
+            GameRegistry.registerBlock(Translocator.blockTranslocator, ItemTranslocator.class, "translocator");
+            setField(LoadController.class, controller, "activeContainer", null);
+            ((LaunchClassLoader) FluidPasteScenario.class.getClassLoader())
+                .registerTransformer("com.recursive_pineapple.matter_manipulator.asm.DeMemberator");
+
+            Map<Integer, TileEntity> tiles = new HashMap<>();
+            World world = new TestWorld(new WorldProviderSurface()) {
+
+                @Override
+                public TileEntity getTileEntity(int x, int y, int z) { return y == 0 && z == 0 ? tiles.get(x) : null; }
+
+                @Override
+                public boolean blockExists(int x, int y, int z) { return getTileEntity(x, y, z) != null; }
+
+                @Override
+                public Block getBlock(int x, int y, int z) {
+                    TileEntity tile = getTileEntity(x, y, z);
+                    if (tile == null) return Blocks.air;
+                    return tile instanceof TileConduitBundle ? conduitBlock : Translocator.blockTranslocator;
+                }
+
+                @Override
+                public int getBlockMetadata(int x, int y, int z) { return 0; }
+
+                @Override
+                public ChunkCoordinates getSpawnPoint() { return new ChunkCoordinates(0, 0, 0); }
+            };
+
+            TileConduitBundle bundle = new TileConduitBundle();
+            bundle.setWorldObj(world);
+            tiles.put(0, bundle);
+            bundle.addConduit(new LiquidConduit());
+            BlockSpec stone = new BlockSpec().setObject(Blocks.stone, 0);
+            PendingBlock exchanged = stone.instantiate(0, 0, 0, 0).analyze(bundle, PendingBlock.ANALYZE_ENDER_IO);
+            assertNull(exchanged.getPlacementIntegration());
+            RecordingContext noSpareComponents = new RecordingContext();
+            noSpareComponents.succeed = false;
+            assertTrue(exchanged.reservePlacementComponents(noSpareComponents));
+            assertNotNull(PendingBlock.fromBlock(world, 0, 0, 0).analyze(bundle, PendingBlock.ANALYZE_ENDER_IO).getPlacementIntegration());
+            Location origin = new Location(0, 0, 0, 0);
+            assertEquals(1, BlockAnalyzer.analyzeRegion(world, origin, origin, false).blocks.size());
+
+            TileItemTranslocator receiver = new TileItemTranslocator();
+            TileItemTranslocator donor = new TileItemTranslocator();
+            for (TileItemTranslocator tile : Arrays.asList(receiver, donor)) {
+                tile.setWorldObj(world);
+                tile.xCoord = tile == receiver ? 15 : 16;
+                tiles.put(tile.xCoord, tile);
+                tile.createAttachment(2);
+            }
+            donor.attachments[2].redstone = true;
+            assertNull(stone.instantiate(0, 16, 0, 0).analyze(donor, PendingBlock.ANALYZE_TRANSLOCATOR).getPlacementIntegration());
+            assertNull(
+                new BlockSpec().setObject(Translocator.blockTranslocator, 1)
+                    .instantiate(0, 16, 0, 0).analyze(donor, PendingBlock.ANALYZE_TRANSLOCATOR).getPlacementIntegration()
+            );
+
+            PendingBlock needsRedstone = PendingBlock.fromBlock(world, 16, 0, 0).analyze(donor, PendingBlock.ANALYZE_TRANSLOCATOR);
+            PendingBlock returnsRedstone = PendingBlock.fromBlock(world, 15, 0, 0).analyze(receiver, PendingBlock.ANALYZE_TRANSLOCATOR);
+            needsRedstone.x = 15;
+            returnsRedstone.x = 16;
+            assertNotNull(needsRedstone.translocator);
+            assertFalse(needsRedstone.canBatchWith(returnsRedstone));
+
+            EntityPlayer player = new EntityPlayer(world, new GameProfile(UUID.randomUUID(), "Planner")) {
+
+                @Override
+                public void addChatMessage(IChatComponent message) {}
+
+                @Override
+                public boolean canCommandSenderUseCommand(int permissionLevel, String command) { return false; }
+
+                @Override
+                public ChunkCoordinates getPlayerCoordinates() { return new ChunkCoordinates(0, 0, 0); }
+            };
+            var plan = BlockAnalyzer.getRequiredItemsForBuild(player, new MMState(), Arrays.asList(returnsRedstone, needsRedstone), false);
+            assertEquals(1L, plan.requiredItems.get(ItemId.create(new ItemStack(Items.redstone))));
+        }
+
+        private static ModContainer addMod(Map<String, ModContainer> mods, String id) {
+            ModMetadata metadata = new ModMetadata();
+            metadata.modId = metadata.name = id;
+            ModContainer mod = new DummyModContainer(metadata);
+            mods.put(id, mod);
+            return mod;
+        }
+
+        private static void setField(Class<?> type, Object instance, String name, Object value) throws ReflectiveOperationException {
+            Field field = type.getDeclaredField(name);
+            field.setAccessible(true);
+            field.set(instance, value);
+        }
+
         private static TileConduitBundle addLockedConduit(World world, Map<Integer, TileConduitBundle> bundles, int x, Fluid fluid) {
             TileConduitBundle bundle = new TileConduitBundle();
             bundle.xCoord = x;
@@ -366,7 +492,11 @@ class CopyIntegrationTests {
         final TileLiquidTranslocator tank = new TileLiquidTranslocator();
 
         TestWorld() {
-            super(null, "copy-test", null, new WorldSettings(0, WorldSettings.GameType.SURVIVAL, false, false, WorldType.DEFAULT), new Profiler());
+            this(null);
+        }
+
+        TestWorld(WorldProvider provider) {
+            super(null, "copy-test", provider, new WorldSettings(0, WorldSettings.GameType.SURVIVAL, false, false, WorldType.DEFAULT), new Profiler());
         }
 
         @Override
@@ -546,6 +676,20 @@ class CopyIntegrationTests {
         assertEquals(attachment, copy.data.getCompoundTag("atmt4"));
         copy.data.getCompoundTag("atmt4").setBoolean("fast", false);
         assertTrue(attachment.getBoolean("fast"));
+    }
+
+    @Test
+    void translocatorCopyKeepsSettingsAndIgnoresRuntimeOrUnknownTags() {
+        NBTTagCompound source = new NBTTagCompound();
+        source.setBoolean("fast", true);
+        source.setBoolean("powering", true);
+        source.setInteger("custom_fluid_rate", 128);
+        source.setString("unknown", "not a setting");
+        NBTTagCompound copied = TranslocatorAnalysisResult.copyAttachmentSettings(source);
+        assertTrue(copied.getBoolean("fast"));
+        assertEquals(128, copied.getInteger("custom_fluid_rate"));
+        assertFalse(copied.hasKey("powering"));
+        assertFalse(copied.hasKey("unknown"));
     }
 
     private static class RecordingInventory implements IPseudoInventory {

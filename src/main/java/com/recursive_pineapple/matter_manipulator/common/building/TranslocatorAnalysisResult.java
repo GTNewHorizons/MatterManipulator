@@ -42,13 +42,21 @@ public class TranslocatorAnalysisResult implements ITileAnalysisIntegration {
         result.data = new NBTTagCompound();
         for (int side = 0; side < 6; side++) {
             if (tile.attachments[side] == null) continue;
-            NBTTagCompound tag = tile.attachments[side].write(new NBTTagCompound());
-            tag.removeTag("powering");
-            result.data.setTag("atmt" + side, tag);
+            result.data.setTag("atmt" + side, copyAttachmentSettings(tile.attachments[side].write(new NBTTagCompound())));
         }
         for (ItemStack stack : getDrops(tile))
             result.materials.add(PortableItemStack.withNBT(stack));
         return result;
+    }
+
+    static NBTTagCompound copyAttachmentSettings(NBTTagCompound source) {
+        NBTTagCompound settings = new NBTTagCompound();
+        for (String key : new String[] {
+            "invert_redstone", "redstone", "fast", "regulate", "signal", "filters", PUMP_RATE
+        }) {
+            if (source.hasKey(key)) settings.setTag(key, source.getTag(key).copy());
+        }
+        return settings;
     }
 
     private TileTranslocator createTile(IBlockApplyContext ctx) {
@@ -60,7 +68,7 @@ public class TranslocatorAnalysisResult implements ITileAnalysisIntegration {
         for (int side = 0; side < 6; side++) {
             if (!data.hasKey("atmt" + side)) continue;
             tile.createAttachment(side);
-            tile.attachments[side].read(data.getCompoundTag("atmt" + side));
+            tile.attachments[side].read(copyAttachmentSettings(data.getCompoundTag("atmt" + side)));
         }
         return tile;
     }

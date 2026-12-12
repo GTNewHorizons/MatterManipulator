@@ -47,13 +47,13 @@ The final mode (although this is more of a global setting), is the remove mode. 
 
 ## Block Placing & Removing
 
-This tool will try to replicate blocks as accurately as possible. It does this by analyzing the block's item and metadata along with its tile entity. It does not do anything with raw NBT (except for the moving mode, which doesn't save it), so the only duplication or deletion glitches will be ones where the tool doesn't give or take items or fluids properly.
+This tool will try to replicate blocks as accurately as possible. It does this by analyzing the block's item and metadata along with its tile entity. Only Moving mode transfers whole tile NBT, and it does not save it to a copy. Copying saves supported settings and accounts for required items separately.
 
 If a block has subtypes, it will save its metadata as is and try to find an item with that meta when placing it. If a block doesn't have subtypes, minecraft will reset its metadata when broken, which means the tool can set its metadata to whatever it was when analyzed without changing the block.
 
 When the tool breaks a block, it will try to reset it in the world by checking for GT and AE interfaces, then calling a handful of methods on the tile entity. It will remove any covers, clear any fluid tanks or inventories, remove any AE patterns, cells, or upgrades, reset the AE name, and try to convert p2p tunnels to their default version. It will also remove any config on a storage cell. In general, if the tool can configure something, it will try its best to undo that configuration. Once it's done everything it can to reset a block, it will remove the block.
 
-When modifying a tile entity, the tool will generate a TileAnalysisResult. This object contains a few dozen fields which represent all copyable state. When a tile is analyzed, this object will scan for various interfaces and call various methods to retrieve the tile's state. When applying, it will do the reverse, consuming or returning items when applicable. It will never directly modify the NBT state, even if it's safe to do so (ie for AE configuration). It will only hack into internals when absolutely necessary, and even then it only call private methods.
+When modifying a tile entity, the tool generates a TileAnalysisResult containing its supported settings. Most integrations use the tile's configuration APIs. Ender IO conduits and Translocator attachments use their native serializers for an explicit list of settings; they do not replay arbitrary tile NBT or copy stored fluid or energy. Required attachments and upgrades are charged or reused separately.
 
 For non-moving modes, the tool will only place similar blocks at the same time. It groups blocks based on their item and meta (if the item has subtypes). Most builds will be limited by the build tick time, not the block place limit, so the block place limit is only relevant for geometry.
 
