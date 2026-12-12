@@ -114,6 +114,7 @@ mm.gui.smart_copy.off=OFF
 mm.info.error.out_of_eu=Matter Manipulator ran out of EU.
 mm.info.error.could_not_place=Could not place %s remaining blocks.
 mm.info.finished_placing=Finished placing blocks.
+mm.info.warning.could_not_find_item=Could not find item: %s
 mm.info.warning.could_not_find=Could not find item, %s block(s) will be skipped temporarily:
 mm.info.warning.of_item=  %s x %s
 mm.info.analyzed=Analyzed %s blocks
@@ -122,6 +123,7 @@ mm.info.warning.only_message=Warning at block %s, %s, %s: %s
 mm.info.warning.with_block=Warning at block %s, %s, %s (%s): %s
 mm.info.error.only_message=Error at block %s, %s, %s: %s
 mm.info.error.with_block=Error at block %s, %s, %s (%s): %s
+mm.info.error.could_not_move=Could not move %s remaining blocks.
 mm.info.error.could_not_move_block.new=Could not move block X=%s, Y=%s, Z=%s: %s
 mm.info.error.could_not_move_protected_block.new=Could not move protected block X=%s, Y=%s, Z=%s: %s
 mm.info.error.could_not_move_invulnerable_block.new=Could not move invulnerable source block X=%s, Y=%s, Z=%s: %s
@@ -189,6 +191,10 @@ mm.info.error.too_many_upgrades=Tried to install too many upgrades: voiding the 
 mm.info.error.could_not_place_blocks=Could not place blocks due to a crash. Check the logs for more info.
 mm.info.missing=%s%s: %s%s%s (%s%s%s missing)
 mm.info.work_pending=Waiting for other builds
+mm.info.warning.fmp.could_not_place=Could not place multipart: %s
+mm.info.warning.fmp.could_not_place_no_support=Could not place multipart: %s (no support block)
+mm.info.error.fmp.could_not_create_part=Could not create multipart: %s
+mm.info.error.fmp.failed_to_place=Failed to place multipart: %s
 
 mm.direction.down=Down
 mm.direction.east=East
