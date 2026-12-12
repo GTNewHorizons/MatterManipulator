@@ -357,12 +357,19 @@ public class EnderIOAnalysisResult implements ITileAnalysisIntegration {
     }
 
     private static boolean canKeepLiquidConnections(IConduitBundle bundle, LiquidConduit old, LiquidConduit target, int disconnected) {
+        FluidStack lockedType = target.isFluidTypeLocked() ? target.getFluidType() : null;
+        boolean changesFluidType = lockedType != null && !lockedType.isFluidEqual(old.getFluidType());
+        // Ender IO's placement check needs the destination bundle to inspect microblock covers.
+        if (changesFluidType) target.setBundle(bundle);
+
         for (ForgeDirection side : ForgeDirection.VALID_DIRECTIONS) {
             boolean disabled = target.getConnectionMode(side) == ConnectionMode.DISABLED || (disconnected & side.flag) != 0;
             if (old.containsConduitConnection(side)) {
                 if (disabled) return false;
             } else if (!disabled && getLoadedNeighbor(bundle, old, side) instanceof LiquidConduit neighbor) {
-                if (old.getConnectionMode(side) == ConnectionMode.DISABLED) {
+                if (changesFluidType) {
+                    if (neighbor.canConnectToConduit(side.getOpposite(), target)) return false;
+                } else if (old.getConnectionMode(side) == ConnectionMode.DISABLED) {
                     if (neighbor.getConnectionMode(side.getOpposite()) != ConnectionMode.DISABLED) return false;
                 } else if (old.canConnectToConduit(side, neighbor) && neighbor.canConnectToConduit(side.getOpposite(), old)) { return false; }
             }

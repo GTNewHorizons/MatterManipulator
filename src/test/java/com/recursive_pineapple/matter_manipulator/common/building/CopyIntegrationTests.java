@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.File;
+import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
 import java.net.URL;
 import java.util.ArrayList;
@@ -36,6 +37,7 @@ import net.minecraft.world.WorldType;
 import net.minecraft.world.chunk.IChunkProvider;
 
 import net.minecraftforge.common.util.ForgeDirection;
+import net.minecraftforge.fluids.Fluid;
 import net.minecraftforge.fluids.FluidRegistry;
 import net.minecraftforge.fluids.FluidStack;
 
@@ -51,8 +53,10 @@ import codechicken.translocator.TileItemTranslocator;
 import codechicken.translocator.TileLiquidTranslocator;
 import codechicken.translocator.GTCompat;
 import codechicken.translocator.Translocator;
+import crazypants.enderio.EnderIO;
 import crazypants.enderio.conduit.ConnectionMode;
 import crazypants.enderio.conduit.TileConduitBundle;
+import crazypants.enderio.conduit.liquid.ItemLiquidConduit;
 import crazypants.enderio.conduit.liquid.LiquidConduit;
 import crazypants.enderio.conduit.liquid.LiquidConduitNetwork;
 import cpw.mods.fml.common.Loader;
@@ -133,12 +137,21 @@ class CopyIntegrationTests {
 
     @Test
     void basicFluidPastePreservesEmptyTankTypeAndUpdatesTheNetworkLock() throws Throwable {
+        runEnderIOScenario("preservesEmptyTankTypeAndUpdatesTheNetworkLock");
+    }
+
+    @Test
+    void basicFluidPasteConnectsNewlyCompatibleNeighbor() throws Throwable {
+        runEnderIOScenario("connectsNewlyCompatibleNeighbor");
+    }
+
+    private static void runEnderIOScenario(String method) throws Throwable {
         // Forge's fluid registry needs LaunchWrapper even without a game or mod loader.
         String[] classpath = System.getProperty("java.class.path").split(File.pathSeparator);
         URL[] urls = new URL[classpath.length];
         for (int i = 0; i < classpath.length; i++) urls[i] = new File(classpath[i]).toURI().toURL();
         try (LaunchClassLoader loader = new LaunchClassLoader(urls)) {
-            loader.loadClass(FluidPasteScenario.class.getName()).getMethod("run").invoke(null);
+            loader.loadClass(FluidPasteScenario.class.getName()).getMethod(method).invoke(null);
         } catch (InvocationTargetException e) {
             throw e.getCause();
         }
@@ -146,9 +159,12 @@ class CopyIntegrationTests {
 
     public static class FluidPasteScenario {
 
-        public static void run() {
+        static {
             Loader.injectData("7", "10", "0", "1614", "1.7.10", "9.05", null, Collections.emptyList());
             Bootstrap.func_151354_b();
+        }
+
+        public static void preservesEmptyTankTypeAndUpdatesTheNetworkLock() {
             LiquidConduit existing = new LiquidConduit();
             LiquidConduit neighbor = new LiquidConduit();
             existing.conduitConnectionAdded(ForgeDirection.EAST);
@@ -206,6 +222,55 @@ class CopyIntegrationTests {
             EnderIOAnalysisResult.applyBasicLiquidSettings(existing, locked);
             assertEquals(FluidRegistry.WATER, neighbor.getTank().getFluid().getFluid());
             assertEquals(0, network.getTotalVolume());
+        }
+
+        public static void connectsNewlyCompatibleNeighbor() throws ReflectiveOperationException {
+            // Ender IO checks optional mods, but this fixture skips Forge's mod discovery.
+            Field namedMods = Loader.class.getDeclaredField("namedMods");
+            namedMods.setAccessible(true);
+            namedMods.set(Loader.instance(), Collections.emptyMap());
+            EnderIO.itemLiquidConduit = ItemLiquidConduit.create();
+            Map<Integer, TileConduitBundle> bundles = new HashMap<>();
+            World world = new TestWorld() {
+
+                @Override
+                public TileEntity getTileEntity(int x, int y, int z) { return y == 0 && z == 0 ? bundles.get(x) : null; }
+
+                @Override
+                public boolean blockExists(int x, int y, int z) { return getTileEntity(x, y, z) != null; }
+
+                @Override
+                public void markBlockForUpdate(int x, int y, int z) {}
+            };
+            TileConduitBundle destination = addLockedConduit(world, bundles, 0, FluidRegistry.LAVA);
+            TileConduitBundle neighbor = addLockedConduit(world, bundles, 1, FluidRegistry.WATER);
+            TileConduitBundle source = addLockedConduit(world, bundles, 3, FluidRegistry.WATER);
+            addLockedConduit(world, bundles, 4, FluidRegistry.WATER);
+            assertTrue(source.getConduit(LiquidConduit.class).containsConduitConnection(ForgeDirection.EAST));
+            assertFalse(destination.getConduit(LiquidConduit.class).containsConduitConnection(ForgeDirection.EAST));
+
+            RecordingContext context = new RecordingContext();
+            context.tile = destination;
+            assertTrue(EnderIOAnalysisResult.analyze(source).apply(context));
+            LiquidConduit pasted = destination.getConduit(LiquidConduit.class);
+            assertTrue(pasted.containsConduitConnection(ForgeDirection.EAST));
+            assertTrue(neighbor.getConduit(LiquidConduit.class).containsConduitConnection(ForgeDirection.WEST));
+            assertEquals(FluidRegistry.WATER, pasted.getFluidType().getFluid());
+            assertTrue(pasted.isFluidTypeLocked());
+        }
+
+        private static TileConduitBundle addLockedConduit(World world, Map<Integer, TileConduitBundle> bundles, int x, Fluid fluid) {
+            TileConduitBundle bundle = new TileConduitBundle();
+            bundle.xCoord = x;
+            bundle.setWorldObj(world);
+            bundles.put(x, bundle);
+            LiquidConduit conduit = new LiquidConduit();
+            NBTTagCompound lock = new NBTTagCompound();
+            lock.setBoolean("fluidLocked", true);
+            lock.setTag("tank", new FluidStack(fluid, 0).writeToNBT(new NBTTagCompound()));
+            conduit.readFromNBT(lock, TileConduitBundle.NBT_VERSION);
+            bundle.addConduit(conduit);
+            return bundle;
         }
     }
 
