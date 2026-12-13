@@ -32,17 +32,27 @@ public class StandardBlockMover implements BlockMover<StandardBlock> {
 
     @Override
     public void place(MoveApplyContext ctx, World world, int x, int y, int z, StandardBlock standardBlock) {
-        world.setBlock(x, y, z, standardBlock.block(), standardBlock.meta(), 3);
+        world.setBlock(x, y, z, standardBlock.block(), standardBlock.meta(), 2);
 
         if (standardBlock.tileData() != null) {
-            TileEntity te = TileEntity.createAndLoadEntity(standardBlock.tileData());
+            NBTTagCompound tag = standardBlock.tileData();
+            tag.setInteger("x", x);
+            tag.setInteger("y", y);
+            tag.setInteger("z", z);
 
-            te.xCoord = x;
-            te.yCoord = y;
-            te.zCoord = z;
+            TileEntity te = TileEntity.createAndLoadEntity(tag);
 
-            world.setTileEntity(x, y, z, te);
+            if (te != null) {
+                te.xCoord = x;
+                te.yCoord = y;
+                te.zCoord = z;
+                te.validate();
+
+                world.setTileEntity(x, y, z, te);
+            }
         }
+
+        world.notifyBlocksOfNeighborChange(x, y, z, standardBlock.block());
     }
 
 }

@@ -41,12 +41,6 @@ public enum Mixin implements IMixins {
             .addClientMixins("MixinGuiContainer_PickBlock")
             .setPhase(Phase.EARLY)
     ),
-    CommonBaseMetaTileEntityKeepMTE(
-        new MixinBuilder("Keep existing MTE when loading tile entity's NBT")
-            .addCommonMixins("MixinCommonBaseMetaTileEntity")
-            .addRequiredMod(Mods.GregTech)
-            .setPhase(Phase.LATE)
-    ),
     ChestNeighborNotification(
         new MixinBuilder("Defer chest neighbor notifications to neighbors")
             .addCommonMixins("MixinBlockChest")
