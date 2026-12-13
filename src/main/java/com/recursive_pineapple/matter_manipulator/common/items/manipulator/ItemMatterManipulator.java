@@ -22,6 +22,7 @@ import java.util.Set;
 import java.util.SortedSet;
 import java.util.TreeSet;
 import java.util.function.BiPredicate;
+import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 import java.util.function.IntConsumer;
 import java.util.function.IntSupplier;
@@ -47,7 +48,6 @@ import net.minecraft.util.MovingObjectPosition;
 import net.minecraft.util.StatCollector;
 import net.minecraft.world.World;
 
-import net.minecraftforge.client.event.MouseEvent;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.common.util.ForgeDirection;
 import net.minecraftforge.event.entity.living.LivingDeathEvent;
@@ -56,7 +56,9 @@ import cpw.mods.fml.common.FMLCommonHandler;
 import cpw.mods.fml.common.Optional.Interface;
 import cpw.mods.fml.common.Optional.InterfaceList;
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
+import cpw.mods.fml.common.gameevent.InputEvent;
 import cpw.mods.fml.common.gameevent.InputEvent.KeyInputEvent;
+import cpw.mods.fml.common.gameevent.InputEvent.MouseInputEvent;
 import cpw.mods.fml.common.gameevent.PlayerEvent;
 import cpw.mods.fml.common.gameevent.TickEvent;
 import cpw.mods.fml.common.gameevent.TickEvent.PlayerTickEvent;
@@ -69,6 +71,7 @@ import appeng.api.features.INetworkEncodable;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.MapMaker;
 import com.gtnewhorizon.gtnhlib.chat.customcomponents.ChatComponentNumber;
+import com.gtnewhorizon.gtnhlib.event.PickBlockEvent;
 import com.gtnewhorizons.modularui.api.UIInfos;
 import com.gtnewhorizons.modularui.api.drawable.AdaptableUITexture;
 import com.gtnewhorizons.modularui.api.drawable.IDrawable;
@@ -128,6 +131,7 @@ import org.jetbrains.annotations.NotNull;
 import org.joml.Vector3i;
 import org.joml.Vector3ic;
 import org.lwjgl.input.Keyboard;
+import org.lwjgl.input.Mouse;
 
 import ic2.api.item.IElectricItemManager;
 import ic2.api.item.ISpecialElectricItem;
@@ -870,7 +874,8 @@ public class ItemMatterManipulator extends Item implements ISpecialElectricItem,
     }
 
     /**
-     * @return true when the player is picking the end of a cable path, which is when left clicking adds a corner.
+     * @return true when the player is picking the end of a cable path, which is when pressing the attack/destroy keybind
+     *         adds a corner.
      */
     public static boolean canAddCableCorner(MMState state) {
         return state.config.placeMode == PlaceMode.CABLES && state.config.action == PendingAction.MOVING_COORDS &&
@@ -3011,80 +3016,134 @@ public class ItemMatterManipulator extends Item implements ISpecialElectricItem,
         }
 
         /**
-         * Used for detecting clicks bound to the vanilla pick-block and attack actions.
+         * Used for intercepting the vanilla pick-block keybind while holding the manipulator.
          */
         @SubscribeEvent
         @SideOnly(Side.CLIENT)
-        public void onMouseEvent(MouseEvent event) {
-            final EntityPlayer player = Minecraft.getMinecraft().thePlayer;
-
-            if (player == null || player.isDead) { return; }
-
-            final ItemStack heldItem = player.getHeldItem();
-            if (heldItem == null) { return; }
+        public void onPickBlockEvent(PickBlockEvent event) {
+            final Minecraft minecraft = Minecraft.getMinecraft();
+            final EntityPlayer player = minecraft.thePlayer;
+            final ItemStack heldItem = player != null ? player.getHeldItem() : null;
 
             if (
-                event.buttonstate &&
-                    isMouseBinding(event, Minecraft.getMinecraft().gameSettings.keyBindPickBlock) &&
-                    heldItem.getItem() == ItemMatterManipulator.this
+                !canInterceptClientInput(
+                    minecraft.currentScreen != null,
+                    minecraft.inGameHasFocus,
+                    player != null && !player.isDead,
+                    player != null && player.isUsingItem(),
+                    heldItem != null && heldItem.getItem() == ItemMatterManipulator.this
+                )
             ) {
-                event.setCanceled(true);
-                handlePickBlock(player, heldItem);
+                return;
             }
 
-            if (
-                isMouseBinding(event, Minecraft.getMinecraft().gameSettings.keyBindAttack) &&
-                    event.buttonstate &&
-                    heldItem.getItem() == ItemMatterManipulator.this &&
-                    Minecraft.getMinecraft().currentScreen == null
-            ) {
-                MMState state = getState(heldItem);
-
-                if (canAddCableCorner(state)) {
-                    // don't attack or break blocks, especially important in creative mode
-                    event.setCanceled(true);
-                    handleBendCable(player, heldItem, state);
-                }
-            }
+            event.setCanceled(true);
+            handlePickBlock(player, heldItem);
         }
 
-        @SideOnly(Side.CLIENT)
-        private boolean isMouseBinding(MouseEvent event, KeyBinding keyBinding) {
-            int keyCode = keyBinding.getKeyCode();
-            return keyCode < 0 && event.button == keyCode + 100;
-        }
-
+        /**
+         * Used for intercepting the vanilla attack keybind in cable bending mode and suppressing key-repeat spam.
+         */
         @SubscribeEvent
         @SideOnly(Side.CLIENT)
-        public void onKeyInputEvent(KeyInputEvent event) {
-            int keyCode = Keyboard.getEventKey();
-            if (keyCode == 0 || !Keyboard.getEventKeyState()) return;
+        public void onInputEvent(InputEvent event) {
+            final boolean isMouseInput = event instanceof MouseInputEvent;
+            final boolean isKeyInput = event instanceof KeyInputEvent;
+            final boolean isPress = isPressEvent(
+                isMouseInput,
+                isMouseInput ? Mouse.getEventButton() : -1,
+                isMouseInput && Mouse.getEventButtonState(),
+                isKeyInput,
+                isKeyInput ? Keyboard.getEventKey() : 0,
+                isKeyInput && Keyboard.getEventKeyState()
+            );
+            if (!isPress) return;
 
             final Minecraft minecraft = Minecraft.getMinecraft();
             final EntityPlayer player = minecraft.thePlayer;
-            if (player == null || player.isDead) return;
-
-            final ItemStack heldItem = player.getHeldItem();
-            if (heldItem == null || heldItem.getItem() != ItemMatterManipulator.this) return;
-
-            if (keyCode == minecraft.gameSettings.keyBindPickBlock.getKeyCode()) {
-                minecraft.gameSettings.keyBindPickBlock.unpressKey();
-                handlePickBlock(player, heldItem);
-            }
+            final ItemStack heldItem = player != null ? player.getHeldItem() : null;
 
             if (
-                keyCode == minecraft.gameSettings.keyBindAttack.getKeyCode() &&
-                    minecraft.currentScreen == null
+                !canInterceptClientInput(
+                    minecraft.currentScreen != null,
+                    minecraft.inGameHasFocus,
+                    player != null && !player.isDead,
+                    player != null && player.isUsingItem(),
+                    heldItem != null && heldItem.getItem() == ItemMatterManipulator.this
+                )
             ) {
-                MMState state = getState(heldItem);
+                return;
+            }
 
-                if (canAddCableCorner(state)) {
-                    minecraft.gameSettings.keyBindAttack.unpressKey();
-                    handleBendCable(player, heldItem, state);
-                }
+            final boolean isKeyRepeat = isKeyInput && Keyboard.isRepeatEvent();
+            suppressPickBlockKeyRepeat(isKeyRepeat, minecraft.gameSettings.keyBindPickBlock);
+
+            final MMState[] stateRef = new MMState[1];
+            if (
+                tryConsumeCableCornerPress(isKeyRepeat, minecraft.gameSettings.keyBindAttack, () -> {
+                    stateRef[0] = getState(heldItem);
+                    return canAddCableCorner(stateRef[0]);
+                })
+            ) {
+                handleBendCable(player, heldItem, stateRef[0]);
             }
         }
 
+        static boolean canInterceptClientInput(
+            boolean hasOpenScreen,
+            boolean inGameHasFocus,
+            boolean playerValid,
+            boolean isUsingItem,
+            boolean holdingMatchingManipulator
+        ) {
+            return !hasOpenScreen && inGameHasFocus && playerValid && !isUsingItem && holdingMatchingManipulator;
+        }
+
+        static boolean isPressEvent(
+            boolean isMouseInput,
+            int mouseButton,
+            boolean mouseButtonState,
+            boolean isKeyInput,
+            int keyCode,
+            boolean keyState
+        ) {
+            if (isMouseInput) return mouseButton >= 0 && mouseButtonState;
+            if (isKeyInput) return keyCode != 0 && keyState;
+            return false;
+        }
+
+        @SideOnly(Side.CLIENT)
+        static void suppressPickBlockKeyRepeat(boolean isKeyRepeat, KeyBinding pickBlockKey) {
+            if (isKeyRepeat && pickBlockKey.getIsKeyPressed() && pickBlockKey.isPressed()) {
+                pickBlockKey.unpressKey();
+            }
+        }
+
+        @SideOnly(Side.CLIENT)
+        static boolean tryConsumeCableCornerPress(
+            boolean isKeyRepeat,
+            KeyBinding attackKey,
+            BooleanSupplier canAddCableCorner
+        ) {
+            if (!attackKey.getIsKeyPressed()) return false;
+            if (!canAddCableCorner.getAsBoolean()) return false;
+            if (!attackKey.isPressed()) return false;
+
+            // don't attack or break blocks, especially important in creative mode
+            attackKey.unpressKey();
+            return !isKeyRepeat;
+        }
+
+        public static boolean isGuiPickBlockMouseButton(int mouseButton, int pickBlockKeyCode) {
+            if (mouseButton < 2 || pickBlockKeyCode >= 0) return false;
+            return mouseButton == pickBlockKeyCode + 100;
+        }
+
+        public static boolean isGuiPickBlockKey(int typedKeyCode, int pickBlockKeyCode) {
+            return typedKeyCode > 0 && pickBlockKeyCode > 0 && typedKeyCode == pickBlockKeyCode;
+        }
+
+        @SideOnly(Side.CLIENT)
         private void handlePickBlock(EntityPlayer player, ItemStack heldItem) {
             // call onMMBPressed on the client and the server
             MMState state = getState(heldItem);
@@ -3094,6 +3153,7 @@ public class ItemMatterManipulator extends Item implements ISpecialElectricItem,
             Messages.MMBPressed.sendToServer();
         }
 
+        @SideOnly(Side.CLIENT)
         private void handleBendCable(EntityPlayer player, ItemStack heldItem, MMState state) {
             Vector3i corner = new Vector3i(MMUtils.getLookingAtLocation(player)).add(state.config.coordBOffset);
 

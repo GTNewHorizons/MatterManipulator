@@ -1100,18 +1100,21 @@ public enum Messages {
             ItemMatterManipulator manipulator,
             MMState state,
             boolean isSneak,
-            ItemStack itemStack
+            ItemStack hoveredStack
         );
     }
 
     public static class CursorItemStackData {
 
-        ItemStack itemStack;
+        ItemStack hoveredStack;
         boolean isSneak;
+        @Nullable
+        ItemStack cursorStack;
 
-        public CursorItemStackData(ItemStack itemStack, boolean isSneak) {
-            this.itemStack = itemStack;
+        public CursorItemStackData(ItemStack hoveredStack, boolean isSneak, @Nullable ItemStack cursorStack) {
+            this.hoveredStack = hoveredStack;
             this.isSneak = isSneak;
+            this.cursorStack = cursorStack;
         }
     }
 
@@ -1120,14 +1123,21 @@ public enum Messages {
 
             @Override
             public void handle(EntityPlayer player, CursorItemStackPacket packet) {
-                ItemStack picked = player.inventory.getItemStack();
+                ItemStack serverCursor = player.inventory.getItemStack();
+                ItemStack picked = resolveGuiPickStack(
+                    serverCursor,
+                    player.capabilities.isCreativeMode,
+                    packet.cursorStack
+                );
 
                 if (picked != null && picked.getItem() instanceof ItemMatterManipulator manipulator) {
                     MMState state = ItemMatterManipulator.getState(picked);
 
-                    setter.set(player, picked, manipulator, state, packet.isSneak, packet.itemStack);
+                    setter.set(player, picked, manipulator, state, packet.isSneak, packet.hoveredStack);
 
-                    ItemMatterManipulator.setState(picked, state);
+                    if (picked == serverCursor) {
+                        ItemMatterManipulator.setState(picked, state);
+                    }
                 }
             }
 
@@ -1137,18 +1147,30 @@ public enum Messages {
                 if (value == null) return packet;
 
                 if (value instanceof CursorItemStackData cursorItemStackData) {
-                    packet.itemStack = cursorItemStackData.itemStack;
+                    packet.hoveredStack = cursorItemStackData.hoveredStack;
                     packet.isSneak = cursorItemStackData.isSneak;
+                    packet.cursorStack = cursorItemStackData.cursorStack;
                 }
                 return packet;
             }
         };
     }
 
+    private static ItemStack resolveGuiPickStack(
+        ItemStack serverCursor,
+        boolean isCreative,
+        ItemStack packetCursor
+    ) {
+        if (serverCursor != null && serverCursor.getItem() instanceof ItemMatterManipulator) return serverCursor;
+        if (isCreative && packetCursor != null && packetCursor.getItem() instanceof ItemMatterManipulator) return packetCursor.copy();
+        return null;
+    }
+
     private static class CursorItemStackPacket extends SimplePacket {
 
-        public ItemStack itemStack;
+        public ItemStack hoveredStack;
         public boolean isSneak;
+        public ItemStack cursorStack;
 
         public CursorItemStackPacket(Messages message) {
             super(message);
@@ -1156,15 +1178,17 @@ public enum Messages {
 
         @Override
         public void encode(ByteBuf buffer) {
-            ByteBufUtils.writeItemStack(buffer, itemStack);
+            ByteBufUtils.writeItemStack(buffer, hoveredStack);
             buffer.writeBoolean(isSneak);
+            ByteBufUtils.writeItemStack(buffer, cursorStack);
         }
 
         @Override
         public MMPacket decode(ByteBuf buffer) {
             CursorItemStackPacket message = new CursorItemStackPacket(super.message);
-            message.itemStack = ByteBufUtils.readItemStack(buffer);
+            message.hoveredStack = ByteBufUtils.readItemStack(buffer);
             message.isSneak = buffer.readBoolean();
+            message.cursorStack = ByteBufUtils.readItemStack(buffer);
             return message;
         }
     }
