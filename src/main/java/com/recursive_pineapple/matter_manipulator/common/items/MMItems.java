@@ -31,15 +31,13 @@ public class MMItems {
         MMItemList.UplinkController.set(
             new MTEMMUplink(
                 MetaTileEntityIDs.MATTER_MANIPULATOR_UPLINK.ID,
-                "multimachine.mmuplink",
-                "Matter Manipulator Quantum Uplink"
+                "multimachine.mmuplink"
             ).getStackForm(1)
         );
         MMItemList.UplinkHatch.set(
             new MTEMMUplinkMEHatch(
                 MetaTileEntityIDs.HATCH_MATTER_MANIPULATOR_UPLINK_ME.ID,
-                "hatch.mmuplink.me",
-                "Quantum Uplink ME Connector Hatch"
+                "hatch.mmuplink.me"
             ).getStackForm(1)
         );
     }
