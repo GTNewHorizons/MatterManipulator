@@ -46,14 +46,12 @@ public class GTBlockMover extends StandardBlockMover {
             IMetaTileEntity imte = igte.getMetaTileEntity();
 
             if (imte instanceof MTEHatchCraftingInputME buffer) {
-                if (ctx != null) {
-                    getTracker(ctx).onMasterSnapshot(CoordinatePacker.pack(x, y, z), getProxyPositions(buffer));
-                }
+                getTracker(ctx).onMasterSnapshot(CoordinatePacker.pack(x, y, z), getProxyPositions(buffer));
 
                 // Snapshot always runs immediately before removal; clear buffered items/fluids so
                 // onBlockDestroyed() -> refundAll(true) does not push duplicates back into AE2.
                 voidCraftingInputBuffer(buffer);
-            } else if (imte instanceof MTEHatchCraftingInputSlave && ctx != null) {
+            } else if (imte instanceof MTEHatchCraftingInputSlave) {
                 getTracker(ctx).onProxySnapshot(CoordinatePacker.pack(x, y, z));
             }
         }
@@ -63,6 +61,9 @@ public class GTBlockMover extends StandardBlockMover {
 
     @Override
     public void place(MoveApplyContext ctx, World world, int x, int y, int z, StandardBlock gtBlock) {
+        NBTTagCompound tag = gtBlock.tileData();
+        long oldPos = CoordinatePacker.pack(tag.getInteger("x"), tag.getInteger("y"), tag.getInteger("z"));
+
         super.place(ctx, world, x, y, z, gtBlock);
 
         TileEntity te = world.getTileEntity(x, y, z);
@@ -86,31 +87,25 @@ public class GTBlockMover extends StandardBlockMover {
             enet.doEnetUpdate();
         }
 
-        NBTTagCompound tag = gtBlock.tileData();
-        if (imte instanceof MTEHatchCraftingInputME && ctx != null && tag != null) {
-            long oldMasterPos = CoordinatePacker.pack(tag.getInteger("x"), tag.getInteger("y"), tag.getInteger("z"));
-            long newMasterPos = CoordinatePacker.pack(x, y, z);
+        if (imte instanceof MTEHatchCraftingInputME) {
+            long newPos = CoordinatePacker.pack(x, y, z);
             getTracker(ctx).onMasterPlaced(
-                oldMasterPos,
-                newMasterPos,
+                oldPos,
+                newPos,
                 ctx::isPendingForMove,
                 (px, py, pz, mx, my, mz) -> linkProxy(world, px, py, pz, mx, my, mz)
             );
-        } else if (imte instanceof MTEHatchCraftingInputSlave proxy && tag != null && tag.hasKey("master")) {
+        } else if (imte instanceof MTEHatchCraftingInputSlave proxy && tag.hasKey("master")) {
             NBTTagCompound masterTag = tag.getCompoundTag("master");
             int mx = masterTag.getInteger("x");
             int my = masterTag.getInteger("y");
             int mz = masterTag.getInteger("z");
 
-            if (ctx != null) {
-                getTracker(ctx).onProxyPlaced(
-                    CoordinatePacker.pack(x, y, z),
-                    CoordinatePacker.pack(mx, my, mz),
-                    (px, py, pz, masterX, masterY, masterZ) -> linkProxy(world, px, py, pz, masterX, masterY, masterZ)
-                );
-            } else {
-                proxy.trySetMasterFromCoord(mx, my, mz);
-            }
+            getTracker(ctx).onProxyPlaced(
+                CoordinatePacker.pack(x, y, z),
+                CoordinatePacker.pack(mx, my, mz),
+                (px, py, pz, masterX, masterY, masterZ) -> linkProxy(world, px, py, pz, masterX, masterY, masterZ)
+            );
         }
     }
 

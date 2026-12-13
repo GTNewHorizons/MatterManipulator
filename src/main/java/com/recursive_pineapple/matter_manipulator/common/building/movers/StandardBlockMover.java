@@ -46,7 +46,6 @@ public class StandardBlockMover implements BlockMover<StandardBlock> {
                 te.xCoord = x;
                 te.yCoord = y;
                 te.zCoord = z;
-                te.validate();
 
                 world.setTileEntity(x, y, z, te);
             }
