@@ -1,11 +1,9 @@
 package com.recursive_pineapple.matter_manipulator.common.building.movers;
 
-import java.util.HashSet;
 import java.util.Iterator;
 import java.util.Map;
-import java.util.Set;
+import java.util.function.Consumer;
 
-import net.minecraft.block.Block;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.world.World;
@@ -18,9 +16,24 @@ import appeng.tile.AEBaseTile;
 import appeng.tile.crafting.TileCraftingTile;
 import appeng.tile.networking.TileWirelessBase;
 
-public class AEBlockMover implements BlockMover<AEBlock> {
+import com.gtnewhorizon.gtnhlib.util.CoordinatePacker;
+
+import it.unimi.dsi.fastutil.longs.Long2LongMap;
+import it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap;
+import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
+import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
+import it.unimi.dsi.fastutil.longs.LongArrayList;
+import it.unimi.dsi.fastutil.longs.LongIterator;
+import it.unimi.dsi.fastutil.longs.LongList;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
+import it.unimi.dsi.fastutil.longs.LongSet;
+
+public class AEBlockMover extends StandardBlockMover {
 
     public static final AEBlockMover INSTANCE = new AEBlockMover();
+
+    private static final Object CRAFTING_CORE_TAGS_KEY = new Object();
+    private static final Object WIRELESS_TRACKER_KEY = new Object();
 
     @Override
     public boolean canMove(World world, int x, int y, int z) {
@@ -28,125 +41,324 @@ public class AEBlockMover implements BlockMover<AEBlock> {
     }
 
     @Override
-    public AEBlock snapshot(MoveApplyContext ctx, World world, int x, int y, int z) {
-        Block block = world.getBlock(x, y, z);
-        int meta = world.getBlockMetadata(x, y, z);
-
+    public StandardBlock snapshot(MoveApplyContext ctx, World world, int x, int y, int z) {
         TileEntity te = world.getTileEntity(x, y, z);
-        AEBaseTile tile = (AEBaseTile) te;
-
-        if (tile instanceof TileCraftingTile tileCrafting && tileCrafting.getCluster() instanceof CraftingCPUCluster cpu) {
-            // Preserve the crafting cluster
-            for (Iterator<IGridHost> it = cpu.getTiles(); it.hasNext();) {
-                IGridHost host = it.next();
-                if (host instanceof TileCraftingTile core && core.isCoreBlock()) {
-                    if (!ctx.isInSourceRegion(core.xCoord, core.yCoord, core.zCoord)) break;
-
-                    if (!ctx.getMoverState().containsKey(core)) {
-                        NBTTagCompound tag = new NBTTagCompound();
-                        core.writeToNBT_TileCraftingTile(tag);
-
-                        ctx.getMoverState().put(core, tag);
-                        cpu.getInventory().resetStatus();
-                        cpu.cancel();
-                    }
-
-                    break;
-                }
-            }
+        if (te instanceof TileCraftingTile tileCrafting) {
+            snapshotCraftingCluster(ctx, tileCrafting);
         }
+
+        StandardBlock aeBlock = super.snapshot(ctx, world, x, y, z);
+
+        if (!(te instanceof AEBaseTile tile)) return aeBlock;
 
         if (tile instanceof TileWirelessBase wireless) {
-            Set<TileWirelessBase> others = (Set<TileWirelessBase>) ctx.getMoverState().computeIfAbsent(wireless, k -> new HashSet<>());
+            getWirelessTracker(ctx)
+                .onSnapshot(CoordinatePacker.pack(x, y, z), getWirelessPartnerPositions(wireless));
 
             for (DimensionalCoord link : wireless.getConnectedCoords()) {
-                if (!(world.getTileEntity(link.x, link.y, link.z) instanceof TileWirelessBase other)) continue;
-
-                others.add(other);
-
-                if (ctx.isPendingForMove(other.xCoord, other.yCoord, other.zCoord)) {
-                    Set<TileWirelessBase> otherOthers = (Set<TileWirelessBase>) ctx.getMoverState().computeIfAbsent(other, k -> new HashSet<>());
-                    otherOthers.add(wireless);
+                if (ctx.isPendingForMove(link.x, link.y, link.z)) continue;
+                if (
+                    link.getDimension() != world.provider.dimensionId ||
+                        !world.blockExists(link.x, link.y, link.z)
+                ) {
+                    continue;
+                }
+                if (world.getTileEntity(link.x, link.y, link.z) instanceof TileWirelessBase partner) {
+                    partner.unlink(wireless);
                 }
             }
         }
 
-        NBTTagCompound tag = new NBTTagCompound();
-        te.writeToNBT(tag);
-
-        return new AEBlock(block, meta, tile, tag);
+        return aeBlock;
     }
 
     @Override
-    public void place(MoveApplyContext ctx, World world, int x, int y, int z, AEBlock aeBlock) {
-        world.setBlock(x, y, z, aeBlock.block(), aeBlock.meta(), 3);
+    public void place(MoveApplyContext ctx, World world, int x, int y, int z, StandardBlock aeBlock) {
+        NBTTagCompound tag = aeBlock.tileData();
+        long oldPos = CoordinatePacker.pack(tag.getInteger("x"), tag.getInteger("y"), tag.getInteger("z"));
 
-        DimensionalCoord oldLocation = new DimensionalCoord(aeBlock.tile());
-
-        aeBlock.tile().readFromNBT(aeBlock.tag());
-        aeBlock.tile().xCoord = x;
-        aeBlock.tile().yCoord = y;
-        aeBlock.tile().zCoord = z;
-        aeBlock.tile().validate();
-
-        world.setTileEntity(x, y, z, aeBlock.tile());
-
-        if (aeBlock.tile() instanceof TileWirelessBase wireless) {
-            // temporarily set the location to old one
-            // so that the old location properly gets unlinked
-            wireless.xCoord = oldLocation.x;
-            wireless.yCoord = oldLocation.y;
-            wireless.zCoord = oldLocation.z;
-            wireless.setWorldObj(oldLocation.getWorld());
-
-            wireless.unlinkAll();
-
-            wireless.xCoord = x;
-            wireless.yCoord = y;
-            wireless.zCoord = z;
-            wireless.setWorldObj(ctx.getWorld());
-
-            Set<TileWirelessBase> others = (Set<TileWirelessBase>) ctx.getMoverState().remove(wireless);
-            if (others != null) {
-                for (TileWirelessBase other : others) {
-                    // temporarily set the location to old one
-                    // so that the old location properly gets unlinked
-                    wireless.xCoord = oldLocation.x;
-                    wireless.yCoord = oldLocation.y;
-                    wireless.zCoord = oldLocation.z;
-                    wireless.setWorldObj(oldLocation.getWorld());
-
-                    other.unlink(wireless);
-
-                    wireless.xCoord = x;
-                    wireless.yCoord = y;
-                    wireless.zCoord = z;
-                    wireless.setWorldObj(ctx.getWorld());
-
-                    wireless.addLinkedTarget(other.getLocation());
-                    other.addLinkedTarget(wireless.getLocation());
-                }
-            }
+        if (tag.hasKey("connectedTargets")) {
+            tag.removeTag("connectedTargets");
+        }
+        if (hasPendingCraftingCore(ctx, oldPos)) {
+            tag.setBoolean("core", false);
         }
 
-        aeBlock.tile().markForUpdate();
+        super.place(ctx, world, x, y, z, aeBlock);
 
-        if (aeBlock.tile() instanceof IPartHost partHost) {
+        if (!(world.getTileEntity(x, y, z) instanceof AEBaseTile tile)) return;
+
+        long newPos = CoordinatePacker.pack(x, y, z);
+
+        if (tile instanceof TileCraftingTile newCore) {
+            restoreCraftingCore(ctx, newCore, oldPos);
+        }
+
+        if (tile instanceof TileWirelessBase newWireless) {
+            getWirelessTracker(ctx).onPlaced(
+                oldPos,
+                newPos,
+                ctx::isPendingForMove,
+                (sx, sy, sz, px, py, pz) -> {
+                    if (world.getTileEntity(px, py, pz) instanceof TileWirelessBase partner) {
+                        newWireless.addLinkedTarget(partner.getLocation());
+                        partner.addLinkedTarget(newWireless.getLocation());
+                    }
+                }
+            );
+        }
+
+        tile.markForUpdate();
+
+        if (tile instanceof IPartHost partHost) {
             partHost.partChanged();
         }
     }
 
     public static void updateCraftingClusters(Map<Object, Object> states) {
+        applyCraftingClusterUpdates(
+            states,
+            (world, x, y, z) -> {
+                if (world == null) return null;
+                TileEntity te = world.getTileEntity(x, y, z);
+                return te instanceof TileCraftingTile core ? core : null;
+            }
+        );
+    }
+
+    private static WirelessLinkTracker getWirelessTracker(MoveApplyContext ctx) {
+        return (WirelessLinkTracker) ctx.getMoverState()
+            .computeIfAbsent(WIRELESS_TRACKER_KEY, k -> new WirelessLinkTracker());
+    }
+
+    private static LongList getWirelessPartnerPositions(TileWirelessBase wireless) {
+        LongList positions = new LongArrayList();
+        for (DimensionalCoord link : wireless.getConnectedCoords()) {
+            positions.add(CoordinatePacker.pack(link.x, link.y, link.z));
+        }
+        return positions;
+    }
+
+    private static void snapshotCraftingCluster(MoveApplyContext ctx, TileCraftingTile tileCrafting) {
+        if (ctx == null || tileCrafting == null) return;
+        if (!(tileCrafting.getCluster() instanceof CraftingCPUCluster cpu)) return;
+
+        for (Iterator<IGridHost> it = cpu.getTiles(); it.hasNext();) {
+            IGridHost host = it.next();
+            if (host instanceof TileCraftingTile core && core.isCoreBlock()) {
+                if (!ctx.isInSourceRegion(core.xCoord, core.yCoord, core.zCoord)) return;
+
+                long oldCorePos = CoordinatePacker.pack(core.xCoord, core.yCoord, core.zCoord);
+                snapshotCraftingCoreState(
+                    ctx.getMoverState(),
+                    oldCorePos,
+                    core.getWorldObj(),
+                    core::writeToNBT_TileCraftingTile,
+                    () -> {
+                        cpu.getInventory().resetStatus();
+                        cpu.cancel();
+                    }
+                );
+                return;
+            }
+        }
+    }
+
+    private static void snapshotCraftingCoreState(
+        Map<Object, Object> moverState,
+        long oldCorePos,
+        World world,
+        Consumer<NBTTagCompound> writeNbt,
+        Runnable onFirstSnapshot
+    ) {
+        if (moverState == null) return;
+
+        @SuppressWarnings("unchecked")
+        Long2ObjectMap<PendingCraftingCore> coreTags = (Long2ObjectMap<PendingCraftingCore>) moverState
+            .computeIfAbsent(CRAFTING_CORE_TAGS_KEY, k -> new Long2ObjectOpenHashMap<>());
+
+        if (!coreTags.containsKey(oldCorePos)) {
+            NBTTagCompound coreTag = new NBTTagCompound();
+            writeNbt.accept(coreTag);
+
+            coreTags.put(oldCorePos, new PendingCraftingCore(world, coreTag));
+            onFirstSnapshot.run();
+        }
+    }
+
+    private static boolean hasPendingCraftingCore(MoveApplyContext ctx, long oldPos) {
+        if (ctx == null) return false;
+        Object obj = ctx.getMoverState().get(CRAFTING_CORE_TAGS_KEY);
+        if (!(obj instanceof Long2ObjectMap<?> coreTags)) return false;
+        return coreTags.containsKey(oldPos);
+    }
+
+    private static void restoreCraftingCore(MoveApplyContext ctx, TileCraftingTile newTile, long oldPos) {
+        if (ctx == null || newTile == null) return;
+        restoreCraftingCoreState(ctx.getMoverState(), newTile, oldPos);
+    }
+
+    private static void restoreCraftingCoreState(Map<Object, Object> moverState, Object newTile, long oldPos) {
+        if (moverState == null || newTile == null) return;
+
+        Object obj = moverState.get(CRAFTING_CORE_TAGS_KEY);
+        if (!(obj instanceof Long2ObjectMap<?>)) return;
+
+        @SuppressWarnings("unchecked")
+        Long2ObjectMap<PendingCraftingCore> coreTags = (Long2ObjectMap<PendingCraftingCore>) obj;
+        PendingCraftingCore pending = coreTags.remove(oldPos);
+        if (pending != null) {
+            moverState.put(newTile, pending.tag);
+        }
+    }
+
+    private static void applyCraftingClusterUpdates(
+        Map<Object, Object> states,
+        CraftingCoreLookup coreLookup
+    ) {
+        if (states == null) return;
+
         Iterator<Object> iterator = states.keySet().iterator();
 
         while (iterator.hasNext()) {
             Object key = iterator.next();
-            if (!(key instanceof TileCraftingTile tileCrafting)) continue;
+            if (!(key instanceof TileCraftingTile craftingTile)) continue;
 
             NBTTagCompound state = (NBTTagCompound) states.get(key);
-            tileCrafting.readFromNBT_TileCraftingTile(state);
+            restoreCraftingCoreCluster(craftingTile, state);
 
             iterator.remove();
+        }
+
+        Object remainingObj = states.remove(CRAFTING_CORE_TAGS_KEY);
+        if (remainingObj instanceof Long2ObjectMap<?>) {
+            @SuppressWarnings("unchecked")
+            Long2ObjectMap<PendingCraftingCore> remaining = (Long2ObjectMap<PendingCraftingCore>) remainingObj;
+            for (Long2ObjectMap.Entry<PendingCraftingCore> entry : remaining.long2ObjectEntrySet()) {
+                PendingCraftingCore pending = entry.getValue();
+                if (pending == null) continue;
+
+                long oldCorePos = entry.getLongKey();
+                TileCraftingTile unmovedCore = coreLookup.find(
+                    pending.world,
+                    CoordinatePacker.unpackX(oldCorePos),
+                    CoordinatePacker.unpackY(oldCorePos),
+                    CoordinatePacker.unpackZ(oldCorePos)
+                );
+                restoreCraftingCoreCluster(unmovedCore, pending.tag);
+            }
+        }
+    }
+
+    private static void restoreCraftingCoreCluster(TileCraftingTile core, NBTTagCompound state) {
+        if (core == null || state == null) return;
+        core.disconnect(true);
+        core.readFromNBT_TileCraftingTile(state);
+        if (core.getProxy().isReady()) {
+            core.updateMultiBlock();
+        }
+    }
+
+    @FunctionalInterface
+    private interface CraftingCoreLookup {
+
+        TileCraftingTile find(World world, int x, int y, int z);
+    }
+
+    public static final class PendingCraftingCore {
+
+        public final World world;
+        public final NBTTagCompound tag;
+
+        PendingCraftingCore(World world, NBTTagCompound tag) {
+            this.world = world;
+            this.tag = tag;
+        }
+    }
+
+    /**
+     * Tracks AE2 wireless connector coordinates across snapshot/place calls so links are restored
+     * regardless of block move order, including overlapping moves and external partners.
+     */
+    public static class WirelessLinkTracker {
+
+        @FunctionalInterface
+        public interface LinkPairCallback {
+
+            void linkPair(int selfX, int selfY, int selfZ, int partnerX, int partnerY, int partnerZ);
+        }
+
+        @FunctionalInterface
+        public interface PendingMovePredicate {
+
+            boolean isPending(int x, int y, int z);
+        }
+
+        private final Long2LongMap placedWireless = new Long2LongOpenHashMap();
+        private final Long2ObjectMap<LongSet> knownPartners = new Long2ObjectOpenHashMap<>();
+        private final LongSet movedOldPositions = new LongOpenHashSet();
+
+        public void onSnapshot(long oldPos, LongList partnerPositions) {
+            movedOldPositions.add(oldPos);
+            if (partnerPositions == null || partnerPositions.isEmpty()) return;
+
+            LongSet selfPartners = knownPartners.computeIfAbsent(oldPos, k -> new LongOpenHashSet());
+            for (int i = 0; i < partnerPositions.size(); i++) {
+                long oldPartnerPos = partnerPositions.getLong(i);
+                selfPartners.add(oldPartnerPos);
+                knownPartners.computeIfAbsent(oldPartnerPos, k -> new LongOpenHashSet()).add(oldPos);
+            }
+        }
+
+        public void onPlaced(
+            long oldPos,
+            long newPos,
+            PendingMovePredicate isPending,
+            LinkPairCallback linkPair
+        ) {
+            placedWireless.put(oldPos, newPos);
+
+            LongSet partners = knownPartners.remove(oldPos);
+            if (partners == null) return;
+
+            int newSelfX = CoordinatePacker.unpackX(newPos);
+            int newSelfY = CoordinatePacker.unpackY(newPos);
+            int newSelfZ = CoordinatePacker.unpackZ(newPos);
+
+            for (LongIterator it = partners.iterator(); it.hasNext();) {
+                long oldPartnerPos = it.nextLong();
+                final long targetPartnerPos;
+                if (placedWireless.containsKey(oldPartnerPos)) {
+                    targetPartnerPos = placedWireless.get(oldPartnerPos);
+                } else if (
+                    !movedOldPositions.contains(oldPartnerPos) && (isPending == null || !isPending.isPending(
+                        CoordinatePacker.unpackX(oldPartnerPos),
+                        CoordinatePacker.unpackY(oldPartnerPos),
+                        CoordinatePacker.unpackZ(oldPartnerPos)
+                    ))
+                ) {
+                    targetPartnerPos = oldPartnerPos;
+                } else {
+                    continue;
+                }
+
+                removeReversePartner(oldPartnerPos, oldPos);
+
+                int partnerX = CoordinatePacker.unpackX(targetPartnerPos);
+                int partnerY = CoordinatePacker.unpackY(targetPartnerPos);
+                int partnerZ = CoordinatePacker.unpackZ(targetPartnerPos);
+                linkPair.linkPair(newSelfX, newSelfY, newSelfZ, partnerX, partnerY, partnerZ);
+            }
+        }
+
+        private void removeReversePartner(long partnerPos, long selfPos) {
+            LongSet partnerSet = knownPartners.get(partnerPos);
+            if (partnerSet != null) {
+                partnerSet.remove(selfPos);
+                if (partnerSet.isEmpty()) {
+                    knownPartners.remove(partnerPos);
+                }
+            }
         }
     }
 }
