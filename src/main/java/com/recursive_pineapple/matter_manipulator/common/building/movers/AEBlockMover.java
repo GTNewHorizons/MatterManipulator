@@ -18,8 +18,6 @@ import appeng.tile.AEBaseTile;
 import appeng.tile.crafting.TileCraftingTile;
 import appeng.tile.networking.TileWirelessBase;
 
-import com.recursive_pineapple.matter_manipulator.mixin.interfaces.TileWirelessBaseExt;
-
 public class AEBlockMover implements BlockMover<AEBlock> {
 
     public static final AEBlockMover INSTANCE = new AEBlockMover();
@@ -83,6 +81,8 @@ public class AEBlockMover implements BlockMover<AEBlock> {
     public void place(MoveApplyContext ctx, World world, int x, int y, int z, AEBlock aeBlock) {
         world.setBlock(x, y, z, aeBlock.block(), aeBlock.meta(), 3);
 
+        DimensionalCoord oldLocation = new DimensionalCoord(aeBlock.tile());
+
         aeBlock.tile().readFromNBT(aeBlock.tag());
         aeBlock.tile().xCoord = x;
         aeBlock.tile().yCoord = y;
@@ -92,20 +92,40 @@ public class AEBlockMover implements BlockMover<AEBlock> {
         world.setTileEntity(x, y, z, aeBlock.tile());
 
         if (aeBlock.tile() instanceof TileWirelessBase wireless) {
+            // temporarily set the location to old one
+            // so that the old location properly gets unlinked
+            wireless.xCoord = oldLocation.x;
+            wireless.yCoord = oldLocation.y;
+            wireless.zCoord = oldLocation.z;
+            wireless.setWorldObj(oldLocation.getWorld());
+
             wireless.unlinkAll();
 
-            DimensionalCoord location = new DimensionalCoord(wireless);
+            wireless.xCoord = x;
+            wireless.yCoord = y;
+            wireless.zCoord = z;
+            wireless.setWorldObj(ctx.getWorld());
 
             Set<TileWirelessBase> others = (Set<TileWirelessBase>) ctx.getMoverState().remove(wireless);
-            if (others != null) for (TileWirelessBase other : others) {
-                other.unlink(wireless);
+            if (others != null) {
+                for (TileWirelessBase other : others) {
+                    // temporarily set the location to old one
+                    // so that the old location properly gets unlinked
+                    wireless.xCoord = oldLocation.x;
+                    wireless.yCoord = oldLocation.y;
+                    wireless.zCoord = oldLocation.z;
+                    wireless.setWorldObj(oldLocation.getWorld());
 
-                wireless.addLinkedTarget(other.getLocation());
-                other.addLinkedTarget(location);
-            }
+                    other.unlink(wireless);
 
-            if (wireless instanceof TileWirelessBaseExt wirelessExt) {
-                wirelessExt.mm$resetLocation();
+                    wireless.xCoord = x;
+                    wireless.yCoord = y;
+                    wireless.zCoord = z;
+                    wireless.setWorldObj(ctx.getWorld());
+
+                    wireless.addLinkedTarget(other.getLocation());
+                    other.addLinkedTarget(wireless.getLocation());
+                }
             }
         }
 
