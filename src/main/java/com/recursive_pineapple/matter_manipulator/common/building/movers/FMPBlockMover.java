@@ -62,8 +62,9 @@ public class FMPBlockMover implements BlockMover<FMPBlock> {
             TMultiPart part = MultiPartRegistry.loadPart(data.typeId, data.nbt);
             if (part == null) {
                 refundParts(ctx, data);
+                ctx.error(new ChatComponentTranslation("mm.info.error.fmp.could_not_create_part", data.typeId));
                 continue;
-            } ;
+            }
 
             part.load(data.nbt);
 
@@ -76,7 +77,6 @@ public class FMPBlockMover implements BlockMover<FMPBlock> {
             } catch (Exception e) {
                 refundParts(ctx, data);
                 ctx.error(new ChatComponentTranslation("mm.info.error.fmp.failed_to_place", data.typeId));
-                continue;
             }
         }
 

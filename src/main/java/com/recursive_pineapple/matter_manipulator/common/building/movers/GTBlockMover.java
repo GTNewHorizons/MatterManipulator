@@ -62,6 +62,10 @@ public class GTBlockMover extends StandardBlockMover {
     @Override
     public void place(MoveApplyContext ctx, World world, int x, int y, int z, StandardBlock gtBlock) {
         NBTTagCompound tag = gtBlock.tileData();
+        if (tag == null) {
+            super.place(ctx, world, x, y, z, gtBlock);
+            return;
+        }
         long oldPos = CoordinatePacker.pack(tag.getInteger("x"), tag.getInteger("y"), tag.getInteger("z"));
 
         super.place(ctx, world, x, y, z, gtBlock);

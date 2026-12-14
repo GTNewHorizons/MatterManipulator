@@ -33,6 +33,7 @@ public class AEBlockMover extends StandardBlockMover {
     public static final AEBlockMover INSTANCE = new AEBlockMover();
 
     private static final Object CRAFTING_CORE_TAGS_KEY = new Object();
+    private static final Object SNAPSHOTTED_CLUSTER_TILES_KEY = new Object();
     private static final Object WIRELESS_TRACKER_KEY = new Object();
 
     @Override
@@ -75,12 +76,17 @@ public class AEBlockMover extends StandardBlockMover {
     @Override
     public void place(MoveApplyContext ctx, World world, int x, int y, int z, StandardBlock aeBlock) {
         NBTTagCompound tag = aeBlock.tileData();
+        if (tag == null) {
+            super.place(ctx, world, x, y, z, aeBlock);
+            return;
+        }
+
         long oldPos = CoordinatePacker.pack(tag.getInteger("x"), tag.getInteger("y"), tag.getInteger("z"));
 
         if (tag.hasKey("connectedTargets")) {
             tag.removeTag("connectedTargets");
         }
-        if (hasPendingCraftingCore(ctx, oldPos)) {
+        if (isSnapshottedClusterTile(ctx, oldPos)) {
             tag.setBoolean("core", false);
         }
 
@@ -133,7 +139,9 @@ public class AEBlockMover extends StandardBlockMover {
 
     private static LongList getWirelessPartnerPositions(TileWirelessBase wireless) {
         LongList positions = new LongArrayList();
+        World world = wireless.getWorldObj();
         for (DimensionalCoord link : wireless.getConnectedCoords()) {
+            if (world != null && link.getDimension() != world.provider.dimensionId) continue;
             positions.add(CoordinatePacker.pack(link.x, link.y, link.z));
         }
         return positions;
@@ -141,37 +149,59 @@ public class AEBlockMover extends StandardBlockMover {
 
     private static void snapshotCraftingCluster(MoveApplyContext ctx, TileCraftingTile tileCrafting) {
         if (ctx == null || tileCrafting == null) return;
+        if (
+            isSnapshottedClusterTile(
+                ctx,
+                CoordinatePacker.pack(tileCrafting.xCoord, tileCrafting.yCoord, tileCrafting.zCoord)
+            )
+        ) { return; }
         if (!(tileCrafting.getCluster() instanceof CraftingCPUCluster cpu)) return;
+
+        LongList memberPositions = new LongArrayList();
+        TileCraftingTile core = null;
 
         for (Iterator<IGridHost> it = cpu.getTiles(); it.hasNext();) {
             IGridHost host = it.next();
-            if (host instanceof TileCraftingTile core && core.isCoreBlock()) {
-                if (!ctx.isInSourceRegion(core.xCoord, core.yCoord, core.zCoord)) return;
-
-                long oldCorePos = CoordinatePacker.pack(core.xCoord, core.yCoord, core.zCoord);
-                snapshotCraftingCoreState(
-                    ctx.getMoverState(),
-                    oldCorePos,
-                    core.getWorldObj(),
-                    core::writeToNBT_TileCraftingTile,
-                    () -> {
-                        cpu.getInventory().resetStatus();
-                        cpu.cancel();
-                    }
-                );
-                return;
+            if (host instanceof TileCraftingTile member) {
+                memberPositions.add(CoordinatePacker.pack(member.xCoord, member.yCoord, member.zCoord));
+                if (core == null && member.isCoreBlock()) {
+                    core = member;
+                }
             }
         }
+
+        if (core == null || !ctx.isInSourceRegion(core.xCoord, core.yCoord, core.zCoord)) return;
+
+        long oldCorePos = CoordinatePacker.pack(core.xCoord, core.yCoord, core.zCoord);
+        snapshotCraftingCoreState(
+            ctx.getMoverState(),
+            oldCorePos,
+            memberPositions,
+            core.getWorldObj(),
+            core::writeToNBT_TileCraftingTile,
+            () -> {
+                cpu.getInventory().resetStatus();
+                cpu.cancel();
+            }
+        );
     }
 
     private static void snapshotCraftingCoreState(
         Map<Object, Object> moverState,
         long oldCorePos,
+        LongList memberPositions,
         World world,
         Consumer<NBTTagCompound> writeNbt,
         Runnable onFirstSnapshot
     ) {
         if (moverState == null) return;
+
+        @SuppressWarnings("unchecked")
+        LongSet snapshottedTiles = (LongSet) moverState
+            .computeIfAbsent(SNAPSHOTTED_CLUSTER_TILES_KEY, k -> new LongOpenHashSet());
+        if (memberPositions != null) {
+            snapshottedTiles.addAll(memberPositions);
+        }
 
         @SuppressWarnings("unchecked")
         Long2ObjectMap<PendingCraftingCore> coreTags = (Long2ObjectMap<PendingCraftingCore>) moverState
@@ -186,11 +216,10 @@ public class AEBlockMover extends StandardBlockMover {
         }
     }
 
-    private static boolean hasPendingCraftingCore(MoveApplyContext ctx, long oldPos) {
+    private static boolean isSnapshottedClusterTile(MoveApplyContext ctx, long pos) {
         if (ctx == null) return false;
-        Object obj = ctx.getMoverState().get(CRAFTING_CORE_TAGS_KEY);
-        if (!(obj instanceof Long2ObjectMap<?> coreTags)) return false;
-        return coreTags.containsKey(oldPos);
+        Object obj = ctx.getMoverState().get(SNAPSHOTTED_CLUSTER_TILES_KEY);
+        return obj instanceof LongSet tiles && tiles.contains(pos);
     }
 
     private static void restoreCraftingCore(MoveApplyContext ctx, TileCraftingTile newTile, long oldPos) {
@@ -230,6 +259,7 @@ public class AEBlockMover extends StandardBlockMover {
             iterator.remove();
         }
 
+        states.remove(SNAPSHOTTED_CLUSTER_TILES_KEY);
         Object remainingObj = states.remove(CRAFTING_CORE_TAGS_KEY);
         if (remainingObj instanceof Long2ObjectMap<?>) {
             @SuppressWarnings("unchecked")
