@@ -80,6 +80,7 @@ import com.recursive_pineapple.matter_manipulator.common.utils.Mods;
 import com.recursive_pineapple.matter_manipulator.common.utils.scheduler.FSM;
 import com.recursive_pineapple.matter_manipulator.common.utils.voxels.BoundingBoxIterator;
 import com.recursive_pineapple.matter_manipulator.mixin.BlockCaptureDrops;
+import com.recursive_pineapple.matter_manipulator.mixin.ChestNotificationDeferral;
 
 import org.joml.Vector3i;
 
@@ -90,6 +91,8 @@ import it.unimi.dsi.fastutil.longs.Long2LongMap;
 import it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
+import it.unimi.dsi.fastutil.longs.LongArrayList;
+import it.unimi.dsi.fastutil.longs.LongList;
 import it.unimi.dsi.fastutil.objects.Object2LongMap;
 import it.unimi.dsi.fastutil.objects.Object2LongOpenHashMap;
 
@@ -366,8 +369,8 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
             new ProxiedMoveWorld(state.config.coordC.getWorld()) :
             new ProxiedWorld(state.config.coordC.getWorld());
 
-        interceptedWorldS = new InterceptedWorld(state.config.coordA.getWorld(), true);
-        interceptedWorldD = new InterceptedWorld(state.config.coordC.getWorld(), false);
+        interceptedWorldS = new InterceptedWorld(state.config.coordA.getWorld());
+        interceptedWorldD = new InterceptedWorld(state.config.coordC.getWorld());
 
         resetBudget();
 
@@ -454,6 +457,8 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
             return true;
         }
 
+        BlockSpec source = move.snapshotted() ? move.spec : BlockSpec.fromBlock(this.source, s.getWorld(), s.x, s.y, s.z);
+
         // if either block is protected, ignore them completely and print a warning
         if (!buildable.isEditable(s.getWorld(), s.x, s.y, s.z, false) || !buildable.isEditable(d.getWorld(), d.x, d.y, d.z, true)) {
             sendErrorToPlayer(
@@ -471,8 +476,6 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
             movesBudget--;
             return true;
         }
-
-        BlockSpec source = move.snapshotted() ? move.spec : BlockSpec.fromBlock(this.source, s.getWorld(), s.x, s.y, s.z);
 
         if (source.getBlock().getBlockHardness(s.getWorld(), s.x, s.y, s.z) < 0) {
             sendErrorToPlayer(
@@ -751,7 +754,9 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
             moveContext.move = move;
             moveContext.fromSrc = false;
             move.place(moveContext, interceptedWorldD);
+            interceptedWorldD.flushDeferredChestNotifications(d.x, d.y, d.z);
         } finally {
+            interceptedWorldD.deferredChestNotifications.clear();
             for (EntityItem item : BlockCaptureDrops.stopCapturingDropEntities(d.getWorld())) {
                 storeDroppedItem(item);
             }
@@ -799,10 +804,7 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
                 if (sideText == null) return false;
                 ForgeDirection side = ForgeDirection.valueOf(sideText.toUpperCase());
 
-                int[] offset = {
-                    side.offsetX, side.offsetY, side.offsetZ
-                };
-                if (!world.getBlock(x - offset[0], y - offset[1], z - offset[2]).getMaterial().isSolid()) return false;
+                if (!world.getBlock(x - side.offsetX, y - side.offsetY, z - side.offsetZ).getMaterial().isSolid()) return false;
             }
         }
 
@@ -813,13 +815,10 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
 
             if (side == ForgeDirection.UP) {
                 if (
-                    !World.doesBlockHaveSolidTopSurface(world, x, y - 1, z) && !world.getBlock(x, y - 1, z).canPlaceTorchOnTop(world, x, y, z)
+                    !World.doesBlockHaveSolidTopSurface(world, x, y - 1, z) && !world.getBlock(x, y - 1, z).canPlaceTorchOnTop(world, x, y - 1, z)
                 ) return false;
             } else {
-                int[] offset = {
-                    side.offsetX, side.offsetY, side.offsetZ
-                };
-                if (!world.isSideSolid(x - offset[0], y - offset[1], z - offset[2], side)) return false;
+                if (!world.isSideSolid(x - side.offsetX, y - side.offsetY, z - side.offsetZ, side)) return false;
             }
         }
 
@@ -1081,7 +1080,7 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
             } else {
                 sendWarningToPlayer(
                     getRealPlayer(),
-                    "mm.info.warning.with_block",
+                    "mm.info.warning.only_message",
                     getX(),
                     getY(),
                     getZ(),
@@ -1107,7 +1106,7 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
             } else {
                 sendErrorToPlayer(
                     getRealPlayer(),
-                    "mm.info.error.with_block",
+                    "mm.info.error.only_message",
                     getX(),
                     getY(),
                     getZ(),
@@ -1151,12 +1150,12 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
     protected class InterceptedWorld extends World {
 
         protected final World world;
-        protected final boolean isSource;
+        protected final LongList deferredChestNotifications = new LongArrayList();
         protected BlockSpec pooledSpec = new BlockSpec();
         protected AbstractBuildable worldBuildable = new AbstractBuildable(player, state, tier);
         protected FSMMoveApplyContext worldMoveContext = new FSMMoveApplyContext(FSMMove.this, movesTable, worldBuildable, null);
 
-        public InterceptedWorld(World world, boolean isSource) {
+        public InterceptedWorld(World world) {
             super(new ISaveHandler() {
 
                 @Override
@@ -1204,7 +1203,6 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
 
             this.rand = new XSTR();
             this.world = world;
-            this.isSource = isSource;
             this.chunkProvider = world.getChunkProvider();
         }
 
@@ -1214,7 +1212,7 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
         }
 
         /**
-         * Intercept setBlock call to {@link }AbstractBuildable.removeBlock} first
+         * Intercept setBlock call to {@link AbstractBuildable#removeBlock} first
          * to snapshot blocks that lost their support
          **/
         @Override
@@ -1281,7 +1279,13 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
             worldBuildable.pendingFluids.clear();
 
             if (block != null && block != Blocks.air && !(move != null && !isMoveSnapshotted)) {
-                boolean success = world.setBlock(x, y, z, block, meta, flags & ~1);
+                LongList prevDefer = ChestNotificationDeferral.pushDefer(deferredChestNotifications);
+                boolean success;
+                try {
+                    success = world.setBlock(x, y, z, block, meta, flags & ~1);
+                } finally {
+                    ChestNotificationDeferral.restoreDefer(prevDefer);
+                }
                 if (!success) {
                     // Keep capturing block drops
                     BlockCaptureDrops.captureDrops(world);
@@ -1334,13 +1338,16 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
                     !buildable.isEditable(move.src.getWorld(), move.src.x, move.src.y, move.src.z, false) ||
                         !buildable.isEditable(move.dest.getWorld(), move.dest.x, move.dest.y, move.dest.z, true)
                 ) {
+                    BlockSpec protectedSpec = move.snapshotted() ?
+                        move.spec :
+                        BlockSpec.fromBlock(pooledSpec, move.src.getWorld(), move.src.x, move.src.y, move.src.z);
                     sendErrorToPlayer(
                         player,
                         "mm.info.error.could_not_move_protected_block.new",
                         move.src.x,
                         move.src.y,
                         move.src.z,
-                        source.getChatComponent()
+                        protectedSpec.getChatComponent()
                     );
                     shuffledWithoutProgress = 0;
                     tryRefundMove(move);
@@ -1359,19 +1366,21 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
                 Block existingBlock = world.getBlock(x, y, z);
                 int existingMeta = world.getBlockMetadata(x, y, z);
 
-                super.notifyBlockOfNeighborChange(x, y, z, block);
+                try {
+                    super.notifyBlockOfNeighborChange(x, y, z, block);
+                } finally {
+                    for (EntityItem item : BlockCaptureDrops.stopCapturingDropEntities(world)) {
+                        boolean coordSame = (int) Math.floor(item.posX) == x && (int) Math.floor(item.posY) == y && (int) Math.floor(item.posZ) == z;
+                        // Block like door and bed drops their item after their respective block got removed
+                        boolean isTwoHalfBlock = existingBlock instanceof BlockDoor || existingBlock instanceof BlockBed;
 
-                for (EntityItem item : BlockCaptureDrops.stopCapturingDropEntities(world)) {
-                    boolean coordSame = (int) Math.floor(item.posX) == x && (int) Math.floor(item.posY) == y && (int) Math.floor(item.posZ) == z;
-                    // Block like door and bed drops their item after their respective block got removed
-                    boolean isTwoHalfBlock = existingBlock instanceof BlockDoor || existingBlock instanceof BlockBed;
+                        // somehow this half of a door also drops door on the other half of a door even though the other half is already removed
+                        // ;)
+                        boolean coordUnder = (int) Math.floor(item.posX) == x && (int) Math.floor(item.posY) == y - 1 && (int) Math.floor(item.posZ) == z;
+                        boolean isDoorOtherHalf = existingBlock instanceof BlockDoor && (existingMeta & 8) != 0;
 
-                    // somehow this half of a door also drops door on the other half of a door even though the other half is already removed
-                    // ;)
-                    boolean coordUnder = (int) Math.floor(item.posX) == x && (int) Math.floor(item.posY) == y - 1 && (int) Math.floor(item.posZ) == z;
-                    boolean isDoorOtherHalf = existingBlock instanceof BlockDoor && (existingMeta & 8) != 0;
-
-                    if (!(coordSame && isTwoHalfBlock) && !(coordUnder && isDoorOtherHalf)) storeDroppedItem(item);
+                        if (!(coordSame && isTwoHalfBlock) && !(coordUnder && isDoorOtherHalf)) storeDroppedItem(item);
+                    }
                 }
             }
         }
@@ -1446,9 +1455,45 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
             world.markBlockForUpdate(p_147471_1_, p_147471_2_, p_147471_3_);
         }
 
+        protected void flushDeferredChestNotifications(int placedX, int placedY, int placedZ) {
+            if (deferredChestNotifications.isEmpty()) return;
+
+            long[] coords = deferredChestNotifications.toLongArray();
+            deferredChestNotifications.clear();
+
+            for (long packed : coords) {
+                int cx = CoordinatePacker.unpackX(packed);
+                int cy = CoordinatePacker.unpackY(packed);
+                int cz = CoordinatePacker.unpackZ(packed);
+                Block b = this.getBlock(cx, cy, cz);
+
+                if (cx != placedX || cy != placedY || cz != placedZ) {
+                    this.notifyBlockChange(cx, cy, cz, b);
+                }
+                if (b.hasComparatorInputOverride()) {
+                    this.func_147453_f(cx, cy, cz, b);
+                }
+            }
+        }
+
         @Override
         public void scheduleBlockUpdate(int p_147464_1_, int p_147464_2_, int p_147464_3_, Block p_147464_4_, int p_147464_5_) {
             world.scheduleBlockUpdate(p_147464_1_, p_147464_2_, p_147464_3_, p_147464_4_, p_147464_5_);
+        }
+
+        @Override
+        public boolean isBlockTickScheduledThisTick(int x, int y, int z, Block block) {
+            return world.isBlockTickScheduledThisTick(x, y, z, block);
+        }
+
+        @Override
+        public void scheduleBlockUpdateWithPriority(int x, int y, int z, Block block, int delay, int priority) {
+            world.scheduleBlockUpdateWithPriority(x, y, z, block, delay, priority);
+        }
+
+        @Override
+        public void func_147446_b(int x, int y, int z, Block block, int delay, int priority) {
+            world.func_147446_b(x, y, z, block, delay, priority);
         }
 
         @Override

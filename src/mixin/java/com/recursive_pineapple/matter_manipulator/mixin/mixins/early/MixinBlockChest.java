@@ -2,6 +2,8 @@ package com.recursive_pineapple.matter_manipulator.mixin.mixins.early;
 
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import com.recursive_pineapple.matter_manipulator.mixin.ChestNotificationDeferral;
+
 import net.minecraft.block.BlockChest;
 import net.minecraft.world.World;
 import org.spongepowered.asm.mixin.Mixin;
@@ -26,6 +28,14 @@ public abstract class MixinBlockChest {
         int flags,
         Operation<Boolean> setBlockMetadataWithNotify
     ) {
-        return setBlockMetadataWithNotify.call(world, x, y, z, metadata, flags & ~1);
+        if (!ChestNotificationDeferral.shouldDefer()) {
+            return setBlockMetadataWithNotify.call(world, x, y, z, metadata, flags);
+        }
+
+        boolean changed = setBlockMetadataWithNotify.call(world, x, y, z, metadata, flags & ~1);
+        if (changed && !world.isRemote && (flags & 1) != 0) {
+            ChestNotificationDeferral.recordDeferred(x, y, z);
+        }
+        return changed;
     }
 }
