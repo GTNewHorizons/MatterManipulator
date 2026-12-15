@@ -46,6 +46,7 @@ import org.jetbrains.annotations.NotNull;
 import org.joml.Vector3f;
 
 import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
+import li.cil.oc.api.machine.MachineHost;
 
 /**
  * This represents a block in the world.
@@ -63,6 +64,8 @@ public class PendingBlock extends Location {
     public transient SmartCopyIntegration smartCopy;
 
     public InventoryAnalysis inventory = null;
+
+    public boolean ocRunning;
 
     public int renderOrder, buildOrder;
 
@@ -85,6 +88,7 @@ public class PendingBlock extends Location {
         this.cb = null;
         this.smartCopy = null;
         this.inventory = null;
+        this.ocRunning = false;
         this.renderOrder = 0;
         this.buildOrder = 0;
 
@@ -252,6 +256,7 @@ public class PendingBlock extends Location {
         if (cb != null) dup.cb = cb.clone();
         if (smartCopy != null) dup.smartCopy = smartCopy.clone();
         if (inventory != null) dup.inventory = inventory.clone();
+        dup.ocRunning = ocRunning;
         dup.renderOrder = renderOrder;
         dup.buildOrder = buildOrder;
 
@@ -479,6 +484,7 @@ public class PendingBlock extends Location {
         result = prime * result + ((mp == null) ? 0 : mp.hashCode());
         result = prime * result + ((cb == null) ? 0 : cb.hashCode());
         result = prime * result + ((inventory == null) ? 0 : inventory.hashCode());
+        result = prime * result + Boolean.hashCode(ocRunning);
         result = prime * result + renderOrder;
         result = prime * result + buildOrder;
         return result;
@@ -511,6 +517,7 @@ public class PendingBlock extends Location {
         if (inventory == null) {
             if (other.inventory != null) return false;
         } else if (!inventory.equals(other.inventory)) return false;
+        if (ocRunning != other.ocRunning) return false;
         if (renderOrder != other.renderOrder) return false;
         if (buildOrder != other.buildOrder) return false;
         return true;
@@ -580,6 +587,7 @@ public class PendingBlock extends Location {
     public static final int ANALYZE_MP = 0b1 << counter++;
     public static final int ANALYZE_CB = 0b1 << counter++;
     public static final int ANALYZE_INV = 0b1 << counter++;
+    public static final int ANALYZE_OC = 0b1 << counter++;
     public static final int ANALYZE_ALL = -1;
 
     public PendingBlock analyze(TileEntity te, int flags) {
@@ -611,9 +619,18 @@ public class PendingBlock extends Location {
             ) {
                 this.inventory = InventoryAnalysis.fromInventory(inventory, false);
             }
+
+            if ((flags & ANALYZE_OC) != 0 && Mods.OpenComputers.isModLoaded()) {
+                this.ocRunning = isOCComputerRunning(te);
+            }
         }
 
         return this;
+    }
+
+    @Optional(Names.OPEN_COMPUTERS)
+    private static boolean isOCComputerRunning(TileEntity te) {
+        return te instanceof MachineHost host && host.machine() != null && host.machine().isRunning();
     }
 
     public PendingBlock migrate() {
