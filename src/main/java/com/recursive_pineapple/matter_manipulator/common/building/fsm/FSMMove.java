@@ -66,6 +66,7 @@ import com.recursive_pineapple.matter_manipulator.common.building.movers.AEBlock
 import com.recursive_pineapple.matter_manipulator.common.building.movers.BlockMover;
 import com.recursive_pineapple.matter_manipulator.common.building.movers.BlockMovers;
 import com.recursive_pineapple.matter_manipulator.common.building.movers.FMPBlock;
+import com.recursive_pineapple.matter_manipulator.common.building.movers.FMPBlockMover;
 import com.recursive_pineapple.matter_manipulator.common.building.movers.MoveApplyContext;
 import com.recursive_pineapple.matter_manipulator.common.items.manipulator.ItemMatterManipulator;
 import com.recursive_pineapple.matter_manipulator.common.items.manipulator.Location;
@@ -611,12 +612,35 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
 
         int sourceMeta = move.snapshotted() ? move.metadata : s.getWorld().getBlockMetadata(s.x, s.y, s.z);
 
+        boolean tempSnapshot = false;
+        if (!move.snapshotted() && state.config.transform != null) {
+            // we want to preserve the support check from transformed spec/state
+            // so we either transform the source spec for vanilla blocks
+            // or temporarily snapshot the block for FMPBlockMover
+
+            BlockMover<?> mover = BlockMovers.getBlockMover(s.getWorld(), s.x, s.y, s.z);
+
+            if (mover instanceof FMPBlockMover) {
+                tempSnapshot = true;
+                moveContext.move = move;
+                moveContext.fromSrc = true;
+                move.snapshot(moveContext);
+            } else {
+                PendingBlock pendingBlock = source.instantiate(d.getWorld(), d.x, d.y, d.z);
+                pendingBlock.transform(state.config.transform);
+                source = (BlockSpec) pendingBlock.spec;
+            }
+        }
+
         // if we can't move the source block then skip it for now
         if (!canStayAt(proxiedWorld, d.x, d.y, d.z, source.getBlock(), sourceMeta, source) || !hasMultipartSupport(proxiedWorld, s, d, move)) {
             toMove.addLast(move);
             shuffledMoveWithoutProgress++;
             return true;
         }
+
+        // clear the temporary snapshot
+        if (tempSnapshot) move.clearSnapshot();
 
         // consume eu first before doing anything
         if (!target.getBlock().isAir(d.getWorld(), d.x, d.y, d.z) && !buildable.tryConsumePower(stack, d.getWorld(), d.x, d.y, d.z, target)) {
@@ -1011,15 +1035,27 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
 
             spec = BlockSpec.fromBlock(new BlockSpec(), src.getWorld(), src.x, src.y, src.z);
             pending = spec.instantiate(dest.getWorld(), dest.x, dest.y, dest.z);
+
+            if (ctx.getConfig().transform != null) {
+                pending.transform(ctx.getConfig().transform);
+                spec = (BlockSpec) pending.spec;
+            }
         }
 
         public void place(MoveApplyContext ctx, World world) {
             if (mover == null || state == null || pending == null) return;
 
             mover.place(ctx, world, dest.x, dest.y, dest.z, state);
-
-            if (ctx.getConfig().transform != null) pending.transform(ctx.getConfig().transform);
             pending.apply(ctx, world);
+        }
+
+        public void clearSnapshot() {
+            if (!snapshotted()) return;
+
+            mover = null;
+            state = null;
+            spec = null;
+            pending = null;
         }
     }
 
