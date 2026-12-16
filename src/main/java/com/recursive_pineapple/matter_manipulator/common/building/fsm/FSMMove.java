@@ -629,9 +629,15 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
 
             if (mover instanceof FMPBlockMover) {
                 tempSnapshot = true;
+                Move prevContextMove = moveContext.move;
+                boolean prevContextFromSrc = moveContext.fromSrc;
+
                 moveContext.move = move;
                 moveContext.fromSrc = true;
                 move.snapshot(moveContext);
+
+                moveContext.move = prevContextMove;
+                moveContext.fromSrc = prevContextFromSrc;
             } else {
                 PendingBlock pendingBlock = source.instantiate(d.getWorld(), d.x, d.y, d.z);
                 pendingBlock.transform(state.config.transform);
@@ -794,6 +800,9 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
             }
         }
 
+        Move prevContextMove = moveContext.move;
+        boolean prevContextFromSrc = moveContext.fromSrc;
+
         try {
             moveContext.move = move;
             moveContext.fromSrc = false;
@@ -804,6 +813,9 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
             for (EntityItem item : BlockCaptureDrops.stopCapturingDropEntities(d.getWorld())) {
                 storeDroppedItem(item);
             }
+
+            moveContext.move = prevContextMove;
+            moveContext.fromSrc = prevContextFromSrc;
         }
 
         movesTable.remove(move.pack);
@@ -1064,7 +1076,6 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
             if (mover == null || state == null || pending == null) return;
 
             mover.place(ctx, world, dest.x, dest.y, dest.z, state);
-            pending.apply(ctx, world);
         }
 
         public void clearSnapshot() {
@@ -1378,6 +1389,21 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
             if (world == state.config.coordC.getWorld() && movesDestTable.containsKey(packedCoord)) {
                 long moveCoord = movesDestTable.remove(packedCoord);
                 Move destMove = movesTable.remove(moveCoord);
+
+                if (destMove != null && destMove.snapshotted()) {
+                    // This is the current placing move
+                    // apply the PendingBlock properties here
+
+                    Move prevContextMove = moveContext.move;
+                    boolean prevContextFromSrc = moveContext.fromSrc;
+
+                    moveContext.move = destMove;
+                    moveContext.fromSrc = false;
+                    destMove.pending.apply(moveContext, this, true);
+
+                    moveContext.move = prevContextMove;
+                    moveContext.fromSrc = prevContextFromSrc;
+                }
 
                 Move otherHalfDestMove = destMove != null ? getOtherHalf(destMove) : null;
 

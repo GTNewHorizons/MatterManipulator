@@ -20,6 +20,7 @@ import java.util.Map;
 import net.minecraft.block.Block;
 import net.minecraft.block.BlockAnvil;
 import net.minecraft.block.BlockBasePressurePlate;
+import net.minecraft.block.BlockBed;
 import net.minecraft.block.BlockButton;
 import net.minecraft.block.BlockChest;
 import net.minecraft.block.BlockDispenser;
@@ -776,6 +777,8 @@ public class BlockPropertyRegistry {
             DirectionBlockProperty.facing(0b11, 2, 0, 1, 3, -1, -1)
         );
         registerBlockInterfaceProperty(BlockFenceGate.class, BooleanProperty.flag("open", 0b100));
+
+        registerBlockInterfaceProperty(BlockBed.class, DirectionBlockProperty.facing(0b111, 2, 0, 1, 3, 0, 0));
     }
 
     public static enum RailMode {

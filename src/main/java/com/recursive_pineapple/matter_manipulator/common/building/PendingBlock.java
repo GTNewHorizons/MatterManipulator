@@ -357,6 +357,10 @@ public class PendingBlock extends Location {
     }
 
     public boolean apply(IBlockApplyContext context, World world) {
+        return apply(context, world, false);
+    }
+
+    public boolean apply(IBlockApplyContext context, World world, boolean deferNotification) {
         class RefCell {
 
             public boolean didSomething = false;
@@ -415,11 +419,13 @@ public class PendingBlock extends Location {
         } finally {
             context.givePlayerItems(BlockCaptureDrops.stopCapturingDrops(world).toArray(new ItemStack[0]));
 
-            Block block = world.getBlock(x, y, z);
-            world.notifyBlockOfNeighborChange(x, y, z, block);
+            if (!deferNotification) {
+                Block block = world.getBlock(x, y, z);
+                world.notifyBlockOfNeighborChange(x, y, z, block);
 
-            if (Mods.AppliedEnergistics2.isModLoaded()) {
-                notifyAE2Neighbors(world, x, y, z);
+                if (Mods.AppliedEnergistics2.isModLoaded()) {
+                    notifyAE2Neighbors(world, x, y, z);
+                }
             }
         }
 
