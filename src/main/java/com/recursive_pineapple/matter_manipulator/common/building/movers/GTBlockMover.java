@@ -1,17 +1,13 @@
 package com.recursive_pineapple.matter_manipulator.common.building.movers;
 
-import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.world.World;
-
-import net.minecraftforge.fluids.FluidStack;
 
 import gregtech.api.interfaces.metatileentity.IMetaTileEntity;
 import gregtech.api.interfaces.tileentity.IGregTechTileEntity;
 import gregtech.api.interfaces.tileentity.IIC2Enet;
 import gregtech.api.metatileentity.BaseMetaTileEntity;
-import gregtech.api.util.GTUtility;
 import gregtech.common.tileentities.machines.MTEHatchCraftingInputME;
 import gregtech.common.tileentities.machines.MTEHatchCraftingInputSlave;
 
@@ -47,10 +43,6 @@ public class GTBlockMover extends StandardBlockMover {
 
             if (imte instanceof MTEHatchCraftingInputME buffer) {
                 getTracker(ctx).onMasterSnapshot(CoordinatePacker.pack(x, y, z), getProxyPositions(buffer));
-
-                // Snapshot always runs immediately before removal; clear buffered items/fluids so
-                // onBlockDestroyed() -> refundAll(true) does not push duplicates back into AE2.
-                voidCraftingInputBuffer(buffer);
             } else if (imte instanceof MTEHatchCraftingInputSlave) {
                 getTracker(ctx).onProxySnapshot(CoordinatePacker.pack(x, y, z));
             }
@@ -129,19 +121,6 @@ public class GTBlockMover extends StandardBlockMover {
             positions.add(CoordinatePacker.pack(proxyTE.getXCoord(), proxyTE.getYCoord(), proxyTE.getZCoord()));
         }
         return positions;
-    }
-
-    private static void voidCraftingInputBuffer(MTEHatchCraftingInputME buffer) {
-        for (var it = buffer.inventories(); it.hasNext();) {
-            var slot = it.next();
-            for (ItemStack item : slot.getItemInputs()) {
-                item.stackSize = 0;
-            }
-            for (FluidStack fluid : slot.getFluidInputs()) {
-                GTUtility.setFluidAmount(fluid, 0);
-            }
-            slot.isEmpty();
-        }
     }
 
     private static boolean linkProxy(World world, int px, int py, int pz, int mx, int my, int mz) {
