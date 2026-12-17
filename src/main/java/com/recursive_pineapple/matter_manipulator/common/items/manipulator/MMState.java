@@ -1774,7 +1774,8 @@ public class MMState {
     public static enum BlockRemoveMode {
         NONE,
         REPLACEABLE,
-        ALL
+        ALL,
+        CONFLICTING
     }
 
     public static enum InterfaceCopyMode {

@@ -62,6 +62,7 @@ import com.recursive_pineapple.matter_manipulator.common.building.WirelessLinkFi
 import com.recursive_pineapple.matter_manipulator.common.items.manipulator.ItemMatterManipulator;
 import com.recursive_pineapple.matter_manipulator.common.items.manipulator.MMConfig;
 import com.recursive_pineapple.matter_manipulator.common.items.manipulator.MMState;
+import com.recursive_pineapple.matter_manipulator.common.items.manipulator.MMState.BlockRemoveMode;
 import com.recursive_pineapple.matter_manipulator.common.items.manipulator.MMState.PlaceMode;
 import com.recursive_pineapple.matter_manipulator.common.networking.Messages;
 import com.recursive_pineapple.matter_manipulator.common.networking.SoundResource;
@@ -356,6 +357,11 @@ public class FSMBuild extends FSM<FSMBuild.State, FSMBuild> {
             return true;
         }
 
+        if (block.spec.isAir() && (state.config.removeMode == BlockRemoveMode.NONE || state.config.removeMode == BlockRemoveMode.CONFLICTING)) {
+            shuffledWithoutProgress = 0;
+            return true;
+        }
+
         // if this block is different from the last one, stop checking blocks
         // since the pending blocks are sorted by their contained block, this is usually true
         if (!toPlace.isEmpty() && !block.spec.isEquivalent(toPlace.getFirst().spec)) {
@@ -410,10 +416,15 @@ public class FSMBuild extends FSM<FSMBuild.State, FSMBuild> {
         boolean canPlace = switch (state.config.removeMode) {
             case NONE -> existing.getBlock().isAir(world, x, y, z);
             case REPLACEABLE -> existing.getBlock().isReplaceable(world, x, y, z);
-            case ALL -> true;
+            case ALL, CONFLICTING -> true;
         };
 
         canPlace &= existing.getBlock().getBlockHardness(world, x, y, z) >= 0;
+
+        if (!canPlace && block.spec.isAir()) {
+            shuffledWithoutProgress = 0;
+            return true;
+        }
 
         // we don't want to remove these even though they'll never be placed because we want to see how many blocks
         // couldn't be placed
