@@ -1,7 +1,7 @@
 package com.recursive_pineapple.matter_manipulator.common.building.movers;
 
-import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.nbt.NBTTagList;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.ChatComponentTranslation;
 import net.minecraft.world.World;
@@ -9,23 +9,26 @@ import net.minecraft.world.World;
 import net.minecraftforge.common.util.ForgeDirection;
 
 import gregtech.api.covers.CoverRegistry;
+import gregtech.api.enums.GTValues;
 import gregtech.api.interfaces.metatileentity.IConnectable;
 import gregtech.api.interfaces.metatileentity.IMetaTileEntity;
 import gregtech.api.interfaces.tileentity.IGregTechTileEntity;
 import gregtech.api.interfaces.tileentity.IIC2Enet;
 import gregtech.api.metatileentity.BaseMetaTileEntity;
+import gregtech.api.metatileentity.CoverableTileEntity;
 import gregtech.api.metatileentity.implementations.MTEBasicMachine;
+import gregtech.api.metatileentity.implementations.MTEEnhancedMultiBlockBase;
 import gregtech.api.metatileentity.implementations.MTEFluidPipe;
+import gregtech.api.metatileentity.implementations.MTEHatchMaintenance;
+import gregtech.common.covers.Cover;
 import gregtech.common.tileentities.machines.MTEHatchCraftingInputME;
 import gregtech.common.tileentities.machines.MTEHatchCraftingInputSlave;
 
-import com.gtnewhorizon.gtnhlib.chat.customcomponents.ChatComponentItemName;
 import com.gtnewhorizon.gtnhlib.util.CoordinatePacker;
 import com.gtnewhorizon.structurelib.alignment.IAlignment;
 import com.gtnewhorizon.structurelib.alignment.IAlignmentProvider;
 import com.gtnewhorizon.structurelib.alignment.enumerable.ExtendedFacing;
 import com.gtnewhorizon.structurelib.alignment.enumerable.Flip;
-import com.recursive_pineapple.matter_manipulator.common.building.CoverData;
 import com.recursive_pineapple.matter_manipulator.common.items.manipulator.Transform;
 import com.recursive_pineapple.matter_manipulator.common.utils.MMUtils;
 
@@ -63,6 +66,10 @@ public class GTBlockMover extends StandardBlockMover {
             } else if (imte instanceof MTEHatchCraftingInputSlave) {
                 getTracker(ctx).onProxySnapshot(CoordinatePacker.pack(x, y, z));
             }
+
+            if (ctx.getConfig().transform != null) {
+                transformNBT(ctx, ctx.getConfig().transform, igte, igte.getMetaTileEntity(), gtBlock.tileData());
+            }
         }
 
         return gtBlock;
@@ -81,10 +88,6 @@ public class GTBlockMover extends StandardBlockMover {
 
         TileEntity te = world.getTileEntity(x, y, z);
         if (!(te instanceof IGregTechTileEntity igte)) return;
-
-        if (ctx.getConfig().transform != null) {
-            transform(ctx, ctx.getConfig().transform, igte);
-        }
 
         if (igte instanceof BaseMetaTileEntity bmte) {
             bmte.setCableUpdateDelay(100);
@@ -134,16 +137,13 @@ public class GTBlockMover extends StandardBlockMover {
             );
     }
 
-    /** Adopted from {@link com.recursive_pineapple.matter_manipulator.common.building.GTAnalysisResult} */
-    protected void transform(MoveApplyContext ctx, Transform transform, IGregTechTileEntity igte) {
-        IMetaTileEntity imte = igte.getMetaTileEntity();
-
-        ForgeDirection mainFacing = null;
-        ForgeDirection frontFacing = null;
+    protected void transformNBT(MoveApplyContext ctx, Transform transform, IGregTechTileEntity igte, IMetaTileEntity imte, NBTTagCompound nbt) {
+        ForgeDirection mMainFacing = null;
+        ForgeDirection mFacing = null;
         ExtendedFacing extendedFacing = null;
 
         if (imte instanceof MTEBasicMachine bm) {
-            mainFacing = bm.mMainFacing;
+            mMainFacing = bm.mMainFacing;
         }
 
         if (imte instanceof IAlignmentProvider provider) {
@@ -152,109 +152,101 @@ public class GTBlockMover extends StandardBlockMover {
                 extendedFacing = alignment.getExtendedFacing();
             }
         } else {
-            frontFacing = MMUtils.nullIfUnknown(igte.getFrontFacing());
+            mFacing = MMUtils.nullIfUnknown(igte.getFrontFacing());
         }
 
-        if (imte instanceof MTEBasicMachine bm && mainFacing != null) {
-            bm.setMainFacing(transform.apply(mainFacing));
+        if (imte instanceof MTEBasicMachine bm && mMainFacing != null) {
+            mMainFacing = transform.apply(mMainFacing);
+
+            if (mMainFacing == ForgeDirection.DOWN || mMainFacing == ForgeDirection.UP) return;
+
+            nbt.setInteger("mMainFacing", mMainFacing.ordinal());
         }
 
         if (imte instanceof IAlignmentProvider provider) {
             IAlignment alignment = provider.getAlignment();
             if (alignment != null && extendedFacing != null) {
-                ExtendedFacing facing = transform.apply(extendedFacing);
+                extendedFacing = transform.apply(extendedFacing);
 
                 // maintenance hatches can be rotated but not flipped
-                if (!alignment.isNewExtendedFacingValid(facing)) {
-                    facing = ExtendedFacing.of(facing.getDirection(), facing.getRotation(), Flip.NONE);
+                if (!alignment.isNewExtendedFacingValid(extendedFacing)) {
+                    extendedFacing = ExtendedFacing.of(extendedFacing.getDirection(), extendedFacing.getRotation(), Flip.NONE);
                 }
 
-                if (alignment.isNewExtendedFacingValid(facing)) {
-                    igte.setFrontFacing(facing.getDirection());
-                    alignment.toolSetExtendedFacing(facing);
+                if (alignment.isNewExtendedFacingValid(extendedFacing)) {
+                    nbt.setShort("mFacing", (short) extendedFacing.getDirection().ordinal());
+
+                    if (imte instanceof MTEHatchMaintenance) {
+                        nbt.setByte("mRotation", (byte) extendedFacing.getRotation().getIndex());
+                    }
+
+                    if (imte instanceof MTEEnhancedMultiBlockBase<?>) {
+                        nbt.setByte("eRotation", (byte) extendedFacing.getRotation().getIndex());
+                        nbt.setByte("eFlip", (byte) extendedFacing.getFlip().getIndex());
+                    }
                 } else {
                     ctx.error(
                         new ChatComponentTranslation(
                             "mm.info.error.could_not_set_direction_to",
-                            new ChatComponentTranslation(MMUtils.getFacingUnlocalizedName(facing))
+                            new ChatComponentTranslation(MMUtils.getFacingUnlocalizedName(extendedFacing))
                         )
                     );
+                    return;
                 }
             }
-        } else if (frontFacing != null) {
-            igte.setFrontFacing(transform.apply(frontFacing));
+        } else if (mFacing != null) {
+            mFacing = transform.apply(mFacing);
+
+            if (imte instanceof MTEBasicMachine ? mFacing == mMainFacing : !igte.isValidFacing(mFacing)) return;
+
+            nbt.setShort("mFacing", (short) mFacing.ordinal());
         }
 
         // check for connections
         if (imte instanceof IConnectable connectable && shouldMutateConnections(connectable)) {
-            byte connections = 0;
+            byte mConnections = 0;
 
             for (ForgeDirection dir : ForgeDirection.VALID_DIRECTIONS) {
                 if (connectable.isConnectedAtSide(dir)) {
-                    connections |= dir.flag;
+                    mConnections |= dir.flag;
                 }
             }
 
-            connections = transform.applyBits(connections);
+            mConnections = transform.applyBits(mConnections);
+            mConnections = (byte) (mConnections | nbt.getByte("mConnections") & ~0x3f);
 
-            for (ForgeDirection dir : ForgeDirection.VALID_DIRECTIONS) {
-                boolean connect = (connections & dir.flag) != 0;
-                if (connectable.isConnectedAtSide(dir) != connect) {
-                    if (connect) {
-                        connectable.connect(dir);
-                    } else {
-                        connectable.disconnect(dir);
-                    }
-                }
-            }
+            nbt.setByte("mConnections", mConnections);
         }
 
         if (imte instanceof MTEFluidPipe fluidPipe) {
-            fluidPipe.mDisableInput = transform.applyBits(fluidPipe.mDisableInput);
+            byte mDisableInput = transform.applyBits(fluidPipe.mDisableInput);
+            nbt.setByte("mDisableInput", mDisableInput);
         }
 
-        CoverData[] covers = new CoverData[6];
-        boolean[] coverExists = new boolean[6];
-        ForgeDirection[] coversDir = new ForgeDirection[6];
-        byte strongRedstone = 0;
+        if (igte instanceof CoverableTileEntity coverable) {
+            NBTTagList coverList = new NBTTagList();
+            byte[] oldRedstoneSided = nbt.getByteArray("mRedstoneSided");
+            byte[] mRedstoneSided = new byte[6];
+            byte mStrongRedstone = transform.applyBits(coverable.getStrongRedstone());
 
-        // check each side for covers
-        for (ForgeDirection dir : ForgeDirection.VALID_DIRECTIONS) {
-            ForgeDirection newDir = transform.apply(dir);
+            for (ForgeDirection side : ForgeDirection.VALID_DIRECTIONS) {
+                ForgeDirection newSide = transform.apply(side);
 
-            coversDir[dir.ordinal()] = newDir;
+                mRedstoneSided[newSide.ordinal()] = oldRedstoneSided[side.ordinal()];
 
-            if (igte.hasCoverAtSide(dir)) {
-                CoverData cover = CoverData.fromMachine(igte, dir);
+                Cover cover = coverable.getCoverAtSide(side);
+                if (!cover.isValid()) continue;
 
-                coverExists[dir.ordinal()] = true;
-                covers[newDir.ordinal()] = cover;
+                NBTTagCompound coverNbt = new NBTTagCompound();
+                coverNbt.setByte("s", (byte) newSide.ordinal());
+                CoverRegistry.writeCoverToNbt(cover, coverNbt);
 
-                if (igte.getRedstoneOutputStrength(dir)) {
-                    strongRedstone |= (byte) dir.flag;
-                }
-            }
-        }
-
-        strongRedstone = transform.applyBits(strongRedstone);
-
-        for (ForgeDirection dir : ForgeDirection.VALID_DIRECTIONS) {
-            if (coversDir[dir.ordinal()] == dir) continue;
-
-            boolean coverExist = coverExists[dir.ordinal()];
-            CoverData cover = covers[dir.ordinal()];
-
-            if (!coverExist && cover == null) continue;
-            if (coverExist && cover == null)
-                igte.detachCover(dir);
-            else if (!coverExist)
-                installCover(ctx, igte, dir, cover);
-            else {
-                igte.detachCover(dir);
-                installCover(ctx, igte, dir, cover);
+                coverList.appendTag(coverNbt);
             }
 
-            igte.setRedstoneOutputStrength(dir, (strongRedstone & dir.flag) != 0);
+            nbt.setTag(GTValues.NBT.COVERS, coverList);
+            nbt.setByte("mStrongRedstone", mStrongRedstone);
+            nbt.setByteArray("mRedstoneSided", mRedstoneSided);
         }
     }
 
@@ -385,32 +377,6 @@ public class GTBlockMover extends StandardBlockMover {
                 CoordinatePacker.unpackZ(oldMasterPos)
             );
             waitingProxies.computeIfAbsent(oldMasterPos, k -> new LongArrayList()).add(newProxyPos);
-        }
-    }
-
-    private static void installCover(MoveApplyContext ctx, IGregTechTileEntity igte, ForgeDirection side, CoverData cover) {
-        ItemStack stack = cover.getCoverStack();
-
-        if (!igte.getMetaTileEntity().allowCoverOnSide(side, stack)) {
-            ctx.error(
-                new ChatComponentTranslation(
-                    "mm.info.error.was_not_allowed_to_put_cover_on",
-                    new ChatComponentTranslation(MMUtils.getDirectionUnlocalizedName(side, true)),
-                    new ChatComponentItemName(stack)
-                )
-            );
-            ctx.givePlayerItems(stack);
-            return;
-        }
-
-        CoverRegistry.getCoverPlacer(stack).placeCover(ctx.getRealPlayer(), stack, igte, side);
-
-        if (igte.getCoverAtSide(side).allowsCopyPasteTool()) {
-            igte.updateAttachedCover(
-                cover.coverID,
-                side,
-                cover.coverData
-            );
         }
     }
 
