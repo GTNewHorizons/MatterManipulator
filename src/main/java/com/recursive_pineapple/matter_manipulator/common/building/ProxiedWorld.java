@@ -22,7 +22,7 @@ import com.gtnewhorizon.structurelib.util.XSTR;
 
 public class ProxiedWorld extends World {
 
-    private final World world;
+    protected final World world;
 
     public int airX, airY, airZ;
 
