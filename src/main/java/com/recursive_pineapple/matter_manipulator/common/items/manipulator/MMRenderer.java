@@ -632,7 +632,7 @@ public class MMRenderer {
             if (existing.getBlockHardness(world, x, y, z) < 0) return false;
 
             return switch (removeMode) {
-                case NONE -> false;
+                case NONE, CONFLICTING -> false;
                 case REPLACEABLE -> existing.isReplaceable(world, x, y, z);
                 case ALL -> true;
             };

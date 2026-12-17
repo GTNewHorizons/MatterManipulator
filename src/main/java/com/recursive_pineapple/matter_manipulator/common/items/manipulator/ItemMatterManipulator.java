@@ -565,6 +565,7 @@ public class ItemMatterManipulator extends Item implements ISpecialElectricItem,
                     case ALL -> "mm.tooltip.removing.all";
                     case REPLACEABLE -> "mm.tooltip.removing.replaceable";
                     case NONE -> "mm.tooltip.removing.none";
+                    case CONFLICTING -> "mm.tooltip.removing.conflicting";
                 }));
             }
 
@@ -1595,6 +1596,12 @@ public class ItemMatterManipulator extends Item implements ISpecialElectricItem,
                             Messages.SetRemoveMode.sendToServer(BlockRemoveMode.ALL);
                         })
                     .done()
+                    .option()
+                        .label(StatCollector.translateToLocal("mm.gui.remove_conflicting"))
+                        .onClicked(() -> {
+                            Messages.SetRemoveMode.sendToServer(BlockRemoveMode.CONFLICTING);
+                        })
+                    .done()
                 .done()
                 .option()
                     .label(StatCollector.translateToLocal("mm.gui.geometry"))
@@ -1650,6 +1657,12 @@ public class ItemMatterManipulator extends Item implements ISpecialElectricItem,
                     .label(StatCollector.translateToLocal("mm.gui.remove_all"))
                     .onClicked(() -> {
                         Messages.SetRemoveMode.sendToServer(BlockRemoveMode.ALL);
+                    })
+                .done()
+                .option()
+                    .label(StatCollector.translateToLocal("mm.gui.remove_conflicting"))
+                    .onClicked(() -> {
+                        Messages.SetRemoveMode.sendToServer(BlockRemoveMode.CONFLICTING);
                     })
                 .done()
             .done()
