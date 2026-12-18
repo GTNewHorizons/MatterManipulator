@@ -1,6 +1,10 @@
 package com.recursive_pineapple.matter_manipulator.common.building;
 
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.function.UnaryOperator;
 
 import net.minecraft.item.ItemStack;
 
@@ -8,6 +12,7 @@ import net.minecraftforge.fluids.FluidStack;
 
 import com.recursive_pineapple.matter_manipulator.common.utils.BigFluidStack;
 import com.recursive_pineapple.matter_manipulator.common.utils.BigItemStack;
+import com.recursive_pineapple.matter_manipulator.common.utils.ItemId;
 import com.recursive_pineapple.matter_manipulator.common.utils.MMUtils;
 
 import it.unimi.dsi.fastutil.booleans.BooleanObjectImmutablePair;
@@ -51,6 +56,63 @@ public interface IPseudoInventory {
      */
     public default boolean tryConsumeItems(ItemStack... items) {
         return tryConsumeItems(MMUtils.mapToList(items, BigItemStack::create), 0).leftBoolean();
+    }
+
+    /** Pays only for missing components and refunds surplus ones. The caller must replace the old components on success. */
+    public default boolean tryReplaceItems(List<ItemStack> required, List<ItemStack> existing) {
+        return tryReplaceItems(required, existing, UnaryOperator.identity());
+    }
+
+    default boolean tryReplaceItems(List<ItemStack> required, List<ItemStack> existing, UnaryOperator<ItemStack> paymentItem) {
+        List<ItemStack> surplus = new ArrayList<>();
+        for (ItemStack stack : existing) {
+            if (stack == null) return false;
+            surplus.add(stack.copy());
+        }
+        Map<ItemId, BigItemStack> missing = new HashMap<>();
+        for (ItemStack stack : required) {
+            if (stack == null) return false;
+            int amount = stack.stackSize;
+            for (ItemStack available : surplus) {
+                ItemStack payment = paymentItem.apply(available);
+                if (!payment.isItemEqual(stack) || !ItemStack.areItemStackTagsEqual(payment, stack)) continue;
+                int used = Math.min(amount, available.stackSize);
+                amount -= used;
+                available.stackSize -= used;
+            }
+            if (amount > 0) {
+                ItemId id = ItemId.create(stack.getItem(), stack.getItemDamage(), stack.getTagCompound());
+                BigItemStack request = missing.computeIfAbsent(id, key -> {
+                    BigItemStack item = new BigItemStack();
+                    item.item = stack.getItem();
+                    item.meta = stack.getItemDamage();
+                    item.tag = stack.getTagCompound() == null ? null : (net.minecraft.nbt.NBTTagCompound) stack.getTagCompound().copy();
+                    item.id = key;
+                    return item;
+                });
+                request.incStackSize(amount);
+            }
+        }
+        List<BigItemStack> requests = new ArrayList<>(missing.values());
+        if (!tryConsumeAll(requests)) return false;
+        for (ItemStack stack : surplus) {
+            if (stack.stackSize > 0) givePlayerItems(stack);
+        }
+        return true;
+    }
+
+    default boolean tryConsumeAll(List<BigItemStack> requested) {
+        if (requested.isEmpty()) return true;
+        long expected = requested.stream().mapToLong(BigItemStack::getStackSize).sum();
+        var result = tryConsumeItems(requested, 0);
+        List<BigItemStack> extracted = result.right();
+        if (
+            result.leftBoolean() && extracted != null &&
+                extracted.stream().mapToLong(BigItemStack::getStackSize).sum() == expected
+        ) return true;
+        // A remote source can fail during the real extraction even if simulation succeeded.
+        if (extracted != null && !extracted.isEmpty()) givePlayerItems(extracted);
+        return false;
     }
 
     public void givePlayerItems(List<BigItemStack> items);

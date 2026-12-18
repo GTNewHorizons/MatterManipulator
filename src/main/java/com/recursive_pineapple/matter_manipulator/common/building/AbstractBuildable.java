@@ -8,6 +8,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Iterator;
+import java.util.List;
 import java.util.function.BooleanSupplier;
 
 import net.minecraft.block.Block;
@@ -93,6 +94,12 @@ public class AbstractBuildable extends MMInventory {
     }
 
     protected static final double EU_PER_BLOCK = 128.0, TE_PENALTY = 16.0, EU_DISTANCE_EXP = 1.25;
+
+    public boolean tryConsumePlacementPower(ItemStack stack, World world, PendingBlock pending, ImmutableBlockSpec existing) {
+        int x = pending.x, y = pending.y, z = pending.z;
+        return (existing.isAir() || tryConsumePower(stack, world, x, y, z, existing)) &&
+            (pending.spec.isAir() || tryConsumePower(stack, world, x, y, z, pending.spec));
+    }
 
     public boolean tryConsumePower(ItemStack stack, World world, int x, int y, int z, ImmutableBlockSpec spec) {
         int hardness = (int) spec.getBlock().getBlockHardness(world, x, y, z);
@@ -200,6 +207,7 @@ public class AbstractBuildable extends MMInventory {
             givePlayerFluids(new FluidStack(block.getMaterial() == Material.water ? FluidRegistry.WATER : FluidRegistry.LAVA, 1000));
         } else {
             ArrayList<ItemStack> items = block.getDrops(world, x, y, z, meta, 0);
+            if (Mods.Translocators.isModLoaded()) collectTranslocatorPumps(te, items);
             float chance = ForgeEventFactory.fireBlockHarvesting(items, world, block, x, y, z, meta, 0, 1, false, player);
 
             Iterator<ItemStack> iter = items.iterator();
@@ -221,6 +229,11 @@ public class AbstractBuildable extends MMInventory {
         } finally {
             givePlayerItems(BlockCaptureDrops.stopCapturingDrops(world).toArray(new ItemStack[0]));
         }
+    }
+
+    @Optional(Names.TRANSLOCATORS)
+    private static void collectTranslocatorPumps(TileEntity tile, List<ItemStack> drops) {
+        TranslocatorAnalysisResult.collectPumpDrops(tile, drops);
     }
 
     @Optional({

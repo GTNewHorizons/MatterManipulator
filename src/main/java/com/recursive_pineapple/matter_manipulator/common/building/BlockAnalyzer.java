@@ -95,6 +95,7 @@ public class BlockAnalyzer {
 
             if (checkTiles) {
                 pending.analyze(world.getTileEntity(voxel.x, voxel.y, voxel.z), PendingBlock.ANALYZE_ALL & ~PendingBlock.ANALYZE_ARCH);
+                if (pending.enderIO == null && InteropConstants.EIO_CONDUIT.matches(spec.getBlock(), spec.getBlockMeta())) continue;
             }
 
             // Multiparts holding wires, gates and the like depend on adjacent blocks for support, so they must be
@@ -206,6 +207,11 @@ public class BlockAnalyzer {
         @Override
         public boolean tryApplyAction(double complexity) {
             return true;
+        }
+
+        @Override
+        public boolean tryConsumeAll(List<BigItemStack> requested) {
+            return tryConsumeItems(requested, 0).leftBoolean();
         }
 
         @Override
@@ -354,7 +360,9 @@ public class BlockAnalyzer {
 
         BlockSpec pooled = new BlockSpec();
 
-        for (PendingBlock block : blocks) {
+        List<PendingBlock> ordered = new ArrayList<>(blocks);
+        PendingBlock.sortInBuildOrder(ordered);
+        for (PendingBlock block : ordered) {
             if (block.isInWorld(context.world)) {
                 boolean isNew = true;
 
