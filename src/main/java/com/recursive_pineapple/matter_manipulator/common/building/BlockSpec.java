@@ -428,6 +428,9 @@ public class BlockSpec implements ImmutableBlockSpec {
     }
 
     public static BlockSpec fromBlock(BlockSpec pooled, World world, int x, int y, int z, Block block, int blockMeta) {
+        // invisible blocks that count as air like arcane lamp's light
+        if (block != Blocks.air && block.isAir(world, x, y, z)) return BlockSpec.air();
+
         BlockSpec spec = pooled != null ? pooled.reset() : new BlockSpec();
 
         spec.isBlock = true;
