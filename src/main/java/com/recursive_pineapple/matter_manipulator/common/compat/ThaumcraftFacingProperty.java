@@ -107,6 +107,9 @@ public class ThaumcraftFacingProperty<T extends TileEntity> extends AbstractDire
         Block block = bellows.getWorldObj().getBlock(xx, yy, zz);
 
         bellows.onVanillaFurnace = block == Blocks.furnace || block == Blocks.lit_furnace;
+
+        bellows.getWorldObj()
+            .notifyBlocksOfNeighborChange(bellows.xCoord, bellows.yCoord, bellows.zCoord, bellows.getBlockType());
     }
 
     @Override
@@ -129,6 +132,5 @@ public class ThaumcraftFacingProperty<T extends TileEntity> extends AbstractDire
         setter.accept(tileClass.cast(tile), dir);
 
         world.markBlockForUpdate(x, y, z);
-        world.notifyBlocksOfNeighborChange(x, y, z, world.getBlock(x, y, z));
     }
 }

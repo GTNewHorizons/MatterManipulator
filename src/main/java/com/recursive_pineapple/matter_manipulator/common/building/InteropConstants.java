@@ -1,10 +1,13 @@
 package com.recursive_pineapple.matter_manipulator.common.building;
 
+import java.util.Arrays;
+import java.util.List;
+import java.util.function.IntPredicate;
+
 import net.minecraft.block.Block;
 import net.minecraft.block.material.MaterialLiquid;
 import net.minecraft.block.material.MaterialTransparent;
 import net.minecraft.init.Blocks;
-import net.minecraft.tileentity.TileEntity;
 import net.minecraft.world.World;
 
 import net.minecraftforge.common.util.ForgeDirection;
@@ -12,23 +15,13 @@ import net.minecraftforge.oredict.OreDictionary;
 
 import gregtech.api.GregTechAPI;
 
+import com.gtnewhorizon.gtnhlib.util.data.IMod;
 import com.gtnewhorizon.gtnhlib.util.data.LazyBlock;
 import com.recursive_pineapple.matter_manipulator.asm.Optional;
 import com.recursive_pineapple.matter_manipulator.common.utils.LazyBlockSpec;
 import com.recursive_pineapple.matter_manipulator.common.utils.MMValues;
 import com.recursive_pineapple.matter_manipulator.common.utils.Mods;
 import com.recursive_pineapple.matter_manipulator.common.utils.Mods.Names;
-
-import thaumcraft.common.tiles.TileArcaneBore;
-import thaumcraft.common.tiles.TileArcaneLamp;
-import thaumcraft.common.tiles.TileArcaneLampGrowth;
-import thaumcraft.common.tiles.TileBrainbox;
-import thaumcraft.common.tiles.TileCrystal;
-import thaumcraft.common.tiles.TileMirror;
-import thaumcraft.common.tiles.TileMirrorEssentia;
-import thaumcraft.common.tiles.TileThaumatorium;
-import thaumcraft.common.tiles.TileThaumatoriumTop;
-import thaumcraft.common.tiles.TileVisRelay;
 
 /**
  * Various constants or static methods used for interop.
@@ -39,15 +32,11 @@ public class InteropConstants {
 
     public static final LazyBlock BRIGHT_AIR = new LazyBlock(Mods.GalacticraftCore, "tile.brightAir", OreDictionary.WILDCARD_VALUE);
     public static final LazyBlock ARCANE_LAMP_LIGHT = new LazyBlock(Mods.Thaumcraft, "blockAiry", 2);
-    public static final LazyBlockSpec VIS_RELAY = LazyBlockSpec.ofBlock(Mods.Thaumcraft, "blockMetalDevice", 14);
-    public static final LazyBlockSpec ARCANE_LAMP = LazyBlockSpec.ofBlock(Mods.Thaumcraft, "blockMetalDevice", 7);
-    public static final LazyBlockSpec LAMP_OF_GROWTH = LazyBlockSpec.ofBlock(Mods.Thaumcraft, "blockMetalDevice", 8);
     public static final LazyBlock WIRELESS_CONNECTOR = new LazyBlock(Mods.AppliedEnergistics2, "tile.BlockWirelessConnector");
     public static final LazyBlock WIRELESS_HUB = new LazyBlock(Mods.AppliedEnergistics2, "tile.BlockWirelessHub");
     public static final LazyBlockSpec AE_BLOCK_CABLE = LazyBlockSpec.ofBlock(Mods.AppliedEnergistics2, "tile.BlockCableBus", 0);
     public static final LazyBlock FMP_BLOCK = new LazyBlock(Mods.ForgeMultipart, "block");
     public static final LazyBlock OC_CABLE = new LazyBlock(Mods.OpenComputers, "cable");
-    public static final LazyBlock OC_KEYBOARD = new LazyBlock(Mods.OpenComputers, "keyboard");
     public static final LazyBlockSpec OC_TRANSPOSER = LazyBlockSpec.ofBlock(Mods.OpenComputers, "transposer", MMValues.W);
     public static final LazyBlockSpec OC_MICROCONTROLLER = LazyBlockSpec.ofBlock(Mods.OpenComputers, "microcontroller", MMValues.W);
     public static final LazyBlockSpec ENDER_STORAGE = LazyBlockSpec.ofBlock(Mods.EnderStorage, "enderChest", MMValues.W);
@@ -82,20 +71,58 @@ public class InteropConstants {
         return true;
     }
 
+    private enum Support {
+        FACING,
+        OPPOSITE,
+        // only has to be moved after neighbours
+        UNKNOWN
+    }
+
+    private static final class AttachedBlock {
+
+        final LazyBlock block;
+        final IntPredicate meta;
+        final Support support;
+
+        AttachedBlock(IMod mod, String blockName, IntPredicate meta, Support support) {
+            this.block = new LazyBlock(mod, blockName, MMValues.W);
+            this.meta = meta;
+            this.support = support;
+        }
+
+        boolean matches(Block block, int meta) {
+            return this.block.isPresent() && this.block.matches(block, MMValues.W) && this.meta.test(meta);
+        }
+    }
+
     /**
-     * Thaumcraft blocks that pop off without the block they hang on
+     * Blocks that pop off without the block they hang on
      */
-    @Optional(Names.THAUMCRAFT)
-    public static boolean isThaumcraftAttached(TileEntity te) {
-        return te instanceof TileVisRelay || te instanceof TileCrystal ||
-            te instanceof TileArcaneLamp ||
-            te instanceof TileArcaneLampGrowth ||
-            te instanceof TileBrainbox ||
-            te instanceof TileThaumatorium ||
-            te instanceof TileThaumatoriumTop ||
-            te instanceof TileArcaneBore ||
-            te instanceof TileMirror ||
-            te instanceof TileMirrorEssentia;
+    private static final List<AttachedBlock> ATTACHED_BLOCKS = Arrays.asList(
+        // vis relay
+        new AttachedBlock(Mods.Thaumcraft, "blockMetalDevice", meta -> meta == 14, Support.OPPOSITE),
+        // crystal clusters
+        new AttachedBlock(Mods.Thaumcraft, "blockCrystal", meta -> meta <= 6, Support.OPPOSITE),
+        // arcane lamp, lamp of growth
+        new AttachedBlock(Mods.Thaumcraft, "blockMetalDevice", meta -> meta == 7 || meta == 8, Support.FACING),
+        // thaumatorium
+        new AttachedBlock(Mods.Thaumcraft, "blockMetalDevice", meta -> meta == 10 || meta == 11, Support.UNKNOWN),
+        // mnemonic matrix
+        new AttachedBlock(Mods.Thaumcraft, "blockMetalDevice", meta -> meta == 12, Support.UNKNOWN),
+        // arcane bore
+        new AttachedBlock(Mods.Thaumcraft, "blockWoodenDevice", meta -> meta == 5, Support.UNKNOWN),
+        // mirrors
+        new AttachedBlock(Mods.Thaumcraft, "blockMirror", meta -> true, Support.UNKNOWN),
+
+        new AttachedBlock(Mods.OpenComputers, "keyboard", meta -> true, Support.UNKNOWN)
+    );
+
+    public static boolean isAttachedBlock(Block block, int meta) {
+        for (AttachedBlock attached : ATTACHED_BLOCKS) {
+            if (attached.matches(block, meta)) return true;
+        }
+
+        return false;
     }
 
     public static boolean needsSupport(ImmutableBlockSpec spec) {
@@ -109,10 +136,15 @@ public class InteropConstants {
     }
 
     private static ForgeDirection getSupportSide(ImmutableBlockSpec spec) {
-        // vis relays hang on the block they were placed against
-        if (VIS_RELAY.matches(spec)) return getFacing(spec).getOpposite();
+        for (AttachedBlock attached : ATTACHED_BLOCKS) {
+            if (!attached.matches(spec.getBlock(), spec.getBlockMeta())) continue;
 
-        if (ARCANE_LAMP.matches(spec) || LAMP_OF_GROWTH.matches(spec)) return getFacing(spec);
+            return switch (attached.support) {
+                case FACING -> getFacing(spec);
+                case OPPOSITE -> getFacing(spec).getOpposite();
+                case UNKNOWN -> ForgeDirection.UNKNOWN;
+            };
+        }
 
         return ForgeDirection.UNKNOWN;
     }
