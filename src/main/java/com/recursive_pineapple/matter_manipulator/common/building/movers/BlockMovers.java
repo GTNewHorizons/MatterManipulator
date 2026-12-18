@@ -13,6 +13,8 @@ public enum BlockMovers {
     GT(GTBlockMover.INSTANCE),
     @Optional(Names.APPLIED_ENERGISTICS2)
     Wireless(WirelessBlockMover.INSTANCE),
+    @Optional(Names.THAUMCRAFT)
+    VisNode(VisNodeBlockMover.INSTANCE),
     Standard(StandardBlockMover.INSTANCE);
 
     public final BlockMover<?> blockMover;

@@ -229,7 +229,7 @@ public class PendingMove extends AbstractBuildable implements IBuildable {
             }
 
             // if we can't move the source block then skip it for now
-            if (!canStayAt(world, s, d, source.getBlock()) || !hasMultipartSupport(world, s, d)) {
+            if (!canStayAt(world, s, d, source) || !hasMultipartSupport(world, s, d)) {
                 moves.addFirst(moves.removeLast());
                 continue;
             }
@@ -315,6 +315,10 @@ public class PendingMove extends AbstractBuildable implements IBuildable {
             if (MultipartAnalysisResult.isMultipart(te)) return MultipartAnalysisResult.hasAttachedParts(te);
         }
 
+        if (Mods.Thaumcraft.isModLoaded() && InteropConstants.isThaumcraftAttached(world.getTileEntity(x, y, z))) { return true; }
+
+        if (InteropConstants.OC_KEYBOARD.matches(block, world.getBlockMetadata(x, y, z))) return true;
+
         Material material = block.getMaterial();
 
         if (!material.isSolid() && !material.isLiquid() && material != Material.air) return true;
@@ -355,11 +359,13 @@ public class PendingMove extends AbstractBuildable implements IBuildable {
     }
 
     /** Whether the source block can be at the destination. */
-    public static boolean canStayAt(World world, Location s, Location d, Block block) {
+    public static boolean canStayAt(World world, Location s, Location d, ImmutableBlockSpec source) {
+        Block block = source.getBlock();
+
         // an upper half only fits on its lower half, which canPlaceBlockAt never accepts
         if (isTwoHigh(block) && (world.getBlockMetadata(s.x, s.y, s.z) & 8) != 0) { return world.getBlock(d.x, d.y - 1, d.z) == block; }
 
-        return block.canPlaceBlockAt(world, d.x, d.y, d.z);
+        return block.canPlaceBlockAt(world, d.x, d.y, d.z) && InteropConstants.hasSupport(world, source, d.x, d.y, d.z);
     }
 
     /** Wires and gates drop themselves on the next block update when the block they sit on is missing. */
