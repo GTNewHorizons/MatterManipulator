@@ -42,6 +42,7 @@ import com.recursive_pineapple.matter_manipulator.common.building.BlockSpec;
 import com.recursive_pineapple.matter_manipulator.common.building.ImmutableBlockSpec;
 import com.recursive_pineapple.matter_manipulator.common.building.PendingBlock;
 import com.recursive_pineapple.matter_manipulator.common.items.manipulator.MMConfig.VoxelAABB;
+import com.recursive_pineapple.matter_manipulator.common.items.manipulator.MMState.BlockRemoveMode;
 import com.recursive_pineapple.matter_manipulator.common.items.manipulator.MMState.DistanceFilter;
 import com.recursive_pineapple.matter_manipulator.common.items.manipulator.MMState.PlaceMode;
 import com.recursive_pineapple.matter_manipulator.common.items.manipulator.MMState.Shape;
@@ -558,7 +559,9 @@ public class MMRenderer {
         RenderHints.INSTANCE.start();
         RenderHints.INSTANCE.setDepthTest(!RenderingConfig.hintsOnTop && state.config.placeMode != PlaceMode.EXCHANGING);
 
-        hintPass = new HintPass(player.worldObj, analysisCache, playerLocation, maxRange);
+        BlockRemoveMode removeMode = state.hasCap(ItemMatterManipulator.ALLOW_REMOVING) ? state.config.removeMode : BlockRemoveMode.NONE;
+
+        hintPass = new HintPass(player.worldObj, analysisCache, playerLocation, maxRange, removeMode);
     }
 
     /** Runs the hint pass for up to {@link #HINT_BUDGET_NANOS} this frame. */
@@ -598,6 +601,7 @@ public class MMRenderer {
         final List<PendingBlock> blocks;
         final Location playerLocation;
         final int maxRange, buildable;
+        final BlockRemoveMode removeMode;
 
         final BlockSpec pooled = new BlockSpec();
         final LongOpenHashSet errors = MMRenderer.errors == null ? null : new LongOpenHashSet(MMRenderer.errors);
@@ -613,12 +617,25 @@ public class MMRenderer {
         /// Blocks within the manipulator's range, and how many of them were compared with the world
         int candidates, compared;
 
-        HintPass(World world, List<PendingBlock> blocks, Location playerLocation, int maxRange) {
+        HintPass(World world, List<PendingBlock> blocks, Location playerLocation, int maxRange, BlockRemoveMode removeMode) {
             this.world = world;
+            this.removeMode = removeMode;
             this.blocks = blocks;
             this.playerLocation = playerLocation;
             this.maxRange = maxRange;
             this.buildable = maxRange * maxRange;
+        }
+
+        private boolean isRemoved(int x, int y, int z) {
+            Block existing = world.getBlock(x, y, z);
+
+            if (existing.getBlockHardness(world, x, y, z) < 0) return false;
+
+            return switch (removeMode) {
+                case NONE, CONFLICTING -> false;
+                case REPLACEABLE -> existing.isReplaceable(world, x, y, z);
+                case ALL -> true;
+            };
         }
 
         /** @return True when the pass is done and the hints were handed to {@link RenderHints} */
@@ -657,6 +674,8 @@ public class MMRenderer {
                 }
 
                 if (spec.isAir && world.isAirBlock(pendingBlock.x, pendingBlock.y, pendingBlock.z)) continue;
+
+                if (spec.isAir && !isRemoved(pendingBlock.x, pendingBlock.y, pendingBlock.z)) continue;
 
                 Block block = pendingBlock.getBlock();
                 int meta = spec.blockMeta;

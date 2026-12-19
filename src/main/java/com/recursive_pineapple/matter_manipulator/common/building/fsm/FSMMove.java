@@ -250,7 +250,7 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
         boolean canPlace = switch (state.config.removeMode) {
             case NONE -> target.getBlock().isAir(world, d.x, d.y, d.z);
             case REPLACEABLE -> target.getBlock().isReplaceable(world, d.x, d.y, d.z);
-            case ALL -> true;
+            case ALL, CONFLICTING -> true;
         };
 
         canPlace &= target.getBlock().getBlockHardness(world, d.x, d.y, d.z) >= 0;
