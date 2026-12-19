@@ -76,6 +76,7 @@ import com.recursive_pineapple.matter_manipulator.mixin.BlockCaptureDrops;
 
 import org.joml.Vector3d;
 
+import codechicken.enderstorage.common.TileFrequencyOwner;
 import crazypants.enderio.conduit.IConduit;
 import crazypants.enderio.conduit.IConduitBundle;
 import it.unimi.dsi.fastutil.Pair;
@@ -300,6 +301,8 @@ public class AbstractBuildable extends MMInventory {
 
     protected void emptyTileInventory(TileEntity te) {
         if (te instanceof IInventory inv) {
+            if (Mods.EnderStorage.isModLoaded() && te instanceof TileFrequencyOwner) return;
+
             MMUtils.emptyInventory(this, inv);
         }
     }
@@ -308,6 +311,7 @@ public class AbstractBuildable extends MMInventory {
         if (te instanceof IFluidHandler handler) {
             if (GregTech.isModLoaded() && MMUtils.isStockingHatch(handler)) return;
             if (AppliedEnergistics2.isModLoaded() && MMUtils.isPartHost(handler)) return;
+            if (Mods.EnderStorage.isModLoaded() && handler instanceof TileFrequencyOwner) return;
 
             int i = 0;
             FluidStack fluid;
