@@ -1241,42 +1241,48 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
                 move.snapshot(worldMoveContext);
             }
 
-            BlockSpec.fromBlock(pooledSpec, world, x, y, z);
+            boolean shouldRemoveBlock = (move != null && !isMoveSnapshotted) || block == null || block == Blocks.air;
+
+            if (shouldRemoveBlock) {
+                BlockSpec.fromBlock(pooledSpec, world, x, y, z);
+            }
 
             for (EntityItem item : BlockCaptureDrops.stopCapturingDropEntities(world)) {
-                // Voids previous dropped items on the same coord
+                // Voids previous dropped items on the same coord when removeBlock will handle the block's drops
                 boolean sameCoord = (int) Math.floor(item.posX) == x && (int) Math.floor(item.posY) == y && (int) Math.floor(item.posZ) == z;
                 // FMP already removed the part that was dropped once we we got here
-                boolean storeItem = !sameCoord || (Mods.ForgeMultipart.isModLoaded() && pooledSpec.getBlock() instanceof BlockMultipart);
+                boolean storeItem = !shouldRemoveBlock || !sameCoord || (Mods.ForgeMultipart.isModLoaded() && pooledSpec.getBlock() instanceof BlockMultipart);
 
                 if (storeItem) {
                     storeDroppedItem(item);
                 }
             }
 
-            if (pooledSpec.getBlock() instanceof BlockPistonExtension) onRemovePistonHead(x, y, z);
-            worldBuildable.removeBlock(world, x, y, z, pooledSpec, false);
+            if (shouldRemoveBlock) {
+                if (pooledSpec.getBlock() instanceof BlockPistonExtension) onRemovePistonHead(x, y, z);
+                worldBuildable.removeBlock(world, x, y, z, pooledSpec, false);
 
-            if (move != null && !isMoveSnapshotted) {
-                for (Object2LongMap.Entry<ItemId> item : worldBuildable.pendingItems.object2LongEntrySet()) {
-                    if (move.items == null) move.items = new Object2LongOpenHashMap<>();
-                    move.items.merge(item.getKey(), item.getLongValue(), Long::sum);
+                if (move != null && !isMoveSnapshotted) {
+                    for (Object2LongMap.Entry<ItemId> item : worldBuildable.pendingItems.object2LongEntrySet()) {
+                        if (move.items == null) move.items = new Object2LongOpenHashMap<>();
+                        move.items.merge(item.getKey(), item.getLongValue(), Long::sum);
+                    }
+                    for (Object2LongMap.Entry<FluidId> fluid : worldBuildable.pendingFluids.object2LongEntrySet()) {
+                        if (move.fluids == null) move.fluids = new Object2LongOpenHashMap<>();
+                        move.fluids.merge(fluid.getKey(), fluid.getLongValue(), Long::sum);
+                    }
+                } else {
+                    for (Object2LongMap.Entry<ItemId> item : worldBuildable.pendingItems.object2LongEntrySet()) {
+                        buildable.pendingItems.merge(item.getKey(), item.getLongValue(), Long::sum);
+                    }
+                    for (Object2LongMap.Entry<FluidId> fluid : worldBuildable.pendingFluids.object2LongEntrySet()) {
+                        buildable.pendingFluids.merge(fluid.getKey(), fluid.getLongValue(), Long::sum);
+                    }
                 }
-                for (Object2LongMap.Entry<FluidId> fluid : worldBuildable.pendingFluids.object2LongEntrySet()) {
-                    if (move.fluids == null) move.fluids = new Object2LongOpenHashMap<>();
-                    move.fluids.merge(fluid.getKey(), fluid.getLongValue(), Long::sum);
-                }
-            } else {
-                for (Object2LongMap.Entry<ItemId> item : worldBuildable.pendingItems.object2LongEntrySet()) {
-                    buildable.pendingItems.merge(item.getKey(), item.getLongValue(), Long::sum);
-                }
-                for (Object2LongMap.Entry<FluidId> fluid : worldBuildable.pendingFluids.object2LongEntrySet()) {
-                    buildable.pendingFluids.merge(fluid.getKey(), fluid.getLongValue(), Long::sum);
-                }
+
+                worldBuildable.pendingItems.clear();
+                worldBuildable.pendingFluids.clear();
             }
-
-            worldBuildable.pendingItems.clear();
-            worldBuildable.pendingFluids.clear();
 
             if (block != null && block != Blocks.air && !(move != null && !isMoveSnapshotted)) {
                 LongList prevDefer = ChestNotificationDeferral.pushDefer(deferredChestNotifications);
