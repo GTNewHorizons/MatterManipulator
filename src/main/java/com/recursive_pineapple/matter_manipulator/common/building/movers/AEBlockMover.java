@@ -31,10 +31,12 @@ import appeng.tile.networking.TileWirelessBase;
 import com.glodblock.github.common.item.ItemFluidPacket;
 import com.gtnewhorizon.gtnhlib.chat.customcomponents.ChatComponentItemName;
 import com.gtnewhorizon.gtnhlib.util.CoordinatePacker;
+import com.recursive_pineapple.matter_manipulator.asm.Optional;
 import com.recursive_pineapple.matter_manipulator.common.building.PortableItemStack;
 import com.recursive_pineapple.matter_manipulator.common.items.manipulator.Transform;
 import com.recursive_pineapple.matter_manipulator.common.utils.BigFluidStack;
 import com.recursive_pineapple.matter_manipulator.common.utils.MMUtils;
+import com.recursive_pineapple.matter_manipulator.common.utils.Mods;
 
 import it.unimi.dsi.fastutil.longs.Long2LongMap;
 import it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap;
@@ -258,13 +260,20 @@ public class AEBlockMover extends StandardBlockMover {
 
     protected void refundDrops(MoveApplyContext ctx, List<ItemStack> drops) {
         for (ItemStack is : drops) {
-            if (is.getItem() instanceof ItemFluidPacket) {
-                BigFluidStack bfs = BigFluidStack.create(ItemFluidPacket.getFluidAEStack(is));
-                ctx.givePlayerFluids(Collections.singletonList(bfs));
-            } else {
+            if (!Mods.AE2FluidCraft.isModLoaded() || !tryRefundFluidPacket(ctx, is)) {
                 ctx.givePlayerItems(is);
             }
         }
+    }
+
+    @Optional(Mods.Names.AE2_FLUID_CRAFT)
+    private static boolean tryRefundFluidPacket(MoveApplyContext ctx, ItemStack is) {
+        if (is.getItem() instanceof ItemFluidPacket) {
+            BigFluidStack bfs = BigFluidStack.create(ItemFluidPacket.getFluidAEStack(is));
+            ctx.givePlayerFluids(Collections.singletonList(bfs));
+            return true;
+        }
+        return false;
     }
 
     public static void updateCraftingClusters(Map<Object, Object> states) {
