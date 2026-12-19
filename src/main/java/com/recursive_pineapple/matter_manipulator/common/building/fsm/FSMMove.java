@@ -19,6 +19,7 @@ import net.minecraft.block.BlockButton;
 import net.minecraft.block.BlockDirectional;
 import net.minecraft.block.BlockDoor;
 import net.minecraft.block.BlockDoublePlant;
+import net.minecraft.block.BlockLadder;
 import net.minecraft.block.BlockLever;
 import net.minecraft.block.BlockPistonBase;
 import net.minecraft.block.BlockPistonExtension;
@@ -66,7 +67,10 @@ import com.recursive_pineapple.matter_manipulator.common.building.movers.AEBlock
 import com.recursive_pineapple.matter_manipulator.common.building.movers.BlockMover;
 import com.recursive_pineapple.matter_manipulator.common.building.movers.BlockMovers;
 import com.recursive_pineapple.matter_manipulator.common.building.movers.FMPBlock;
+import com.recursive_pineapple.matter_manipulator.common.building.movers.FMPBlockMover;
 import com.recursive_pineapple.matter_manipulator.common.building.movers.MoveApplyContext;
+import com.recursive_pineapple.matter_manipulator.common.compat.BlockProperty;
+import com.recursive_pineapple.matter_manipulator.common.compat.BlockPropertyRegistry;
 import com.recursive_pineapple.matter_manipulator.common.items.manipulator.ItemMatterManipulator;
 import com.recursive_pineapple.matter_manipulator.common.items.manipulator.Location;
 import com.recursive_pineapple.matter_manipulator.common.items.manipulator.MMConfig;
@@ -92,10 +96,15 @@ import it.unimi.dsi.fastutil.longs.Long2LongMap;
 import it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
+import it.unimi.dsi.fastutil.longs.LongArrayFIFOQueue;
 import it.unimi.dsi.fastutil.longs.LongArrayList;
+import it.unimi.dsi.fastutil.longs.LongIterator;
 import it.unimi.dsi.fastutil.longs.LongList;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
+import it.unimi.dsi.fastutil.longs.LongSet;
 import it.unimi.dsi.fastutil.objects.Object2LongMap;
 import it.unimi.dsi.fastutil.objects.Object2LongOpenHashMap;
+import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
 
 /**
  * Handles all moving logic incrementally.
@@ -109,6 +118,9 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
         PREPARE_FOR_MOVE,
         INIT_TO_MOVE,
         GET_TO_MOVE,
+        COLLECT_OVERLAPS,
+        CHECK_OVERLAP_SUPPORT,
+        COMMIT_OVERLAPS,
         MOVE_BLOCK,
         POST_MOVE,
         COMPLETE,
@@ -121,12 +133,17 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
             public static final String PREPARE_FOR_MOVE = "PREPARE_FOR_MOVE";
             public static final String INIT_TO_MOVE = "INIT_TO_MOVE";
             public static final String GET_TO_MOVE = "GET_TO_MOVE";
+            public static final String COLLECT_OVERLAPS = "COLLECT_OVERLAPS";
+            public static final String CHECK_OVERLAP_SUPPORT = "CHECK_OVERLAP_SUPPORT";
+            public static final String COMMIT_OVERLAPS = "COMMIT_OVERLAPS";
             public static final String MOVE_BLOCK = "MOVE_BLOCK";
             public static final String POST_MOVE = "POST_MOVE";
             public static final String COMPLETE = "COMPLETE";
             public static final String FINISH = "FINISH";
         }
     }
+
+    public static final int OVERLAP_CHECK_BATCH = 64;
 
     public final MMState state;
     public final EntityPlayer player;
@@ -148,7 +165,7 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
     protected boolean hasOverlap;
     protected int firstPassRemaining;
     protected int secondPassRemaining;
-    protected ProxiedWorld proxiedWorld;
+    protected ProxiedMoveWorld proxiedWorld;
     protected BlockSpec source;
     protected BlockSpec target;
     protected int movesBudget;
@@ -161,7 +178,11 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
     protected int moveOperation = -1;
     protected int shuffledWithoutProgress;
     protected int shuffledMoveWithoutProgress;
-    protected boolean moveUnsupported;
+
+    protected OverlapCheck overlapCheck;
+    protected boolean moveOnOverlapping;
+    protected LongSet allowedOverlaps;
+    protected LongSet blockedOverlaps;
 
     protected int moveOffsetX, moveOffsetY, moveOffsetZ;
     protected int srcMinX, srcMinY, srcMinZ, srcMaxX, srcMaxY, srcMaxZ;
@@ -211,6 +232,11 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
                 MMMod.LOG.error("Move stopped without delivering all items! There's a bug somewhere!");
             }
         }
+        if (state.config.transform != null) {
+            state.config.transform.uncacheRotation();
+        }
+        overlapCheck = null;
+        clearOverlapCaches();
         finished = true;
     }
 
@@ -319,6 +345,10 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
         movesDestTable = new Long2LongOpenHashMap();
         moverState = new IdentityHashMap<>();
 
+        if (state.config.transform != null) {
+            state.config.transform.cacheRotation();
+        }
+
         return true;
     }
 
@@ -340,6 +370,11 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
         Vector3i voxelDest = new Vector3i(voxelSrc.x, voxelSrc.y, voxelSrc.z);
 
         voxelDest.sub(state.config.coordA.toVec());
+
+        if (state.config.transform != null) {
+            state.config.transform.apply(voxelDest);
+        }
+
         voxelDest.add(state.config.coordC.toVec());
 
         Location src = new Location(state.config.coordA.getWorld(), voxelSrc);
@@ -366,9 +401,7 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
         source = new BlockSpec();
         target = new BlockSpec();
         lastPostMessageTick = getLastWorkingTick();
-        proxiedWorld = state.config.coordA.getWorld() == state.config.coordC.getWorld() ?
-            new ProxiedMoveWorld(state.config.coordC.getWorld()) :
-            new ProxiedWorld(state.config.coordC.getWorld());
+        proxiedWorld = new ProxiedMoveWorld(state.config.coordC.getWorld());
 
         interceptedWorldS = new InterceptedWorld(state.config.coordA.getWorld());
         interceptedWorldD = new InterceptedWorld(state.config.coordC.getWorld());
@@ -495,6 +528,8 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
             return true;
         }
 
+        move.validated = true;
+
         BlockSpec.fromBlock(target, d.getWorld(), d.x, d.y, d.z);
 
         // check if we can remove the existing target block
@@ -504,13 +539,27 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
             case ALL -> true;
         };
 
-        if (!canPlace && movesTable.containsKey(packedCoord)) {
-            if (!moveUnsupported || !isAttached(movesTable.get(packedCoord))) {
-                moves.addLast(move);
-                shuffledWithoutProgress++;
-                return true;
-            } else if (moveUnsupported) {
-                canPlace = true;
+        if (!canPlace && s.getWorld() == d.getWorld()) {
+            Move waiting = movesTable.get(packedCoord);
+
+            if (waiting != null && !waiting.snapshotted()) {
+                if (!moveOnOverlapping) {
+                    moves.addLast(move);
+                    shuffledWithoutProgress++;
+                    return true;
+                }
+
+                if (allowedOverlaps != null && allowedOverlaps.contains(move.pack)) {
+                    canPlace = true;
+                } else if (blockedOverlaps != null && blockedOverlaps.contains(move.pack)) {
+                    moves.addLast(move);
+                    shuffledWithoutProgress++;
+                    return true;
+                } else {
+                    moves.addFirst(move);
+                    overlapCheck = new OverlapCheck(move.pack);
+                    return true;
+                }
             }
         }
 
@@ -541,8 +590,217 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
         return true;
     }
 
+    @FSM.Transition(from = State.NAMES.GET_TO_MOVE, to = State.NAMES.COLLECT_OVERLAPS)
+    protected boolean shouldCheckOverlaps() {
+        return overlapCheck != null;
+    }
+
+    @FSM.Event(State.NAMES.COLLECT_OVERLAPS)
+    protected boolean collectOverlaps() {
+        if (overlapCheck == null) return true;
+
+        int budget = OVERLAP_CHECK_BATCH;
+
+        if (!overlapCheck.expandQueue.isEmpty()) {
+            while (budget > 0 && !overlapCheck.expandQueue.isEmpty()) {
+                expandOverlapMove(overlapCheck.expandQueue.dequeueLong());
+                budget--;
+            }
+            if (overlapCheck.expandQueue.isEmpty() && !overlapCheck.candidates.isEmpty()) {
+                overlapCheck.iter = overlapCheck.candidates.iterator();
+            }
+        }
+
+        if (overlapCheck.iter != null) {
+            while (budget > 0 && overlapCheck.iter.hasNext()) {
+                long pack = overlapCheck.iter.nextLong();
+                Move m = movesTable.get(pack);
+                if (!canDestinationClear(m, overlapCheck.candidates) || !hasOtherHalfIn(m, overlapCheck.candidates)) {
+                    overlapCheck.toRemove.add(pack);
+                }
+                budget--;
+            }
+            if (!overlapCheck.iter.hasNext()) {
+                overlapCheck.iter = null;
+            }
+        }
+
+        if (overlapCheck.expandQueue.isEmpty() && overlapCheck.iter == null) {
+            while (budget > 0 && !overlapCheck.toRemove.isEmpty()) {
+                long removed = overlapCheck.toRemove.popLong();
+                budget--;
+                if (!overlapCheck.candidates.remove(removed)) continue;
+
+                if (movesDestTable.containsKey(removed)) {
+                    long pred = movesDestTable.get(removed);
+                    if (overlapCheck.candidates.contains(pred) && !canPlaceDirectly(movesTable.get(pred).dest)) {
+                        overlapCheck.toRemove.add(pred);
+                    }
+                }
+
+                Move removedMove = movesTable.get(removed);
+                Move otherHalf = removedMove != null ? getOtherHalf(removedMove) : null;
+                if (otherHalf != null && overlapCheck.candidates.contains(otherHalf.pack)) {
+                    overlapCheck.toRemove.add(otherHalf.pack);
+                }
+            }
+        }
+
+        return true;
+    }
+
+    @FSM.Transition(from = State.NAMES.COLLECT_OVERLAPS, to = State.NAMES.CHECK_OVERLAP_SUPPORT)
+    protected boolean overlapCandidatesReady() {
+        if (
+            overlapCheck != null &&
+                overlapCheck.expandQueue.isEmpty() &&
+                overlapCheck.iter == null &&
+                overlapCheck.toRemove.isEmpty() &&
+                !overlapCheck.candidates.isEmpty()
+        ) {
+            overlapCheck.placedByDest.clear();
+            overlapCheck.remaining.clear();
+            overlapCheck.nextRemaining.clear();
+            overlapCheck.waveProgressed = false;
+            overlapCheck.iter = overlapCheck.candidates.iterator();
+            return true;
+        }
+        return false;
+    }
+
+    @FSM.Transition(from = State.NAMES.COLLECT_OVERLAPS, to = State.NAMES.COMMIT_OVERLAPS)
+    protected boolean overlapCandidatesEmpty() {
+        if (
+            overlapCheck != null &&
+                overlapCheck.expandQueue.isEmpty() &&
+                overlapCheck.iter == null &&
+                overlapCheck.toRemove.isEmpty() &&
+                overlapCheck.candidates.isEmpty()
+        ) {
+            overlapCheck.iter = overlapCheck.seen.iterator();
+            return true;
+        }
+        return false;
+    }
+
+    @FSM.Event(State.NAMES.CHECK_OVERLAP_SUPPORT)
+    protected boolean checkOverlapSupport() {
+        if (overlapCheck == null || overlapCheck.iter == null) return true;
+
+        int budget = OVERLAP_CHECK_BATCH;
+
+        proxiedWorld.virtualAir = overlapCheck.candidates;
+        proxiedWorld.virtualPlaced = overlapCheck.placedByDest;
+        proxiedWorld.seenMoves = overlapCheck.seen;
+        proxiedWorld.discoveredMoves = overlapCheck.expandQueue;
+
+        try {
+            while (budget > 0 && overlapCheck.iter != null) {
+                while (budget > 0 && overlapCheck.iter.hasNext()) {
+                    long pack = overlapCheck.iter.nextLong();
+                    Move m = movesTable.get(pack);
+                    MovePreview preview = overlapCheck.previews.get(pack);
+                    proxiedWorld.airX = m.dest.x;
+                    proxiedWorld.airY = m.dest.y;
+                    proxiedWorld.airZ = m.dest.z;
+
+                    if (hasSupportAtDest(proxiedWorld, m, preview)) {
+                        overlapCheck.placedByDest.put(m.destPack, preview);
+                        overlapCheck.waveProgressed = true;
+                    } else {
+                        overlapCheck.nextRemaining.add(pack);
+                    }
+                    budget--;
+                }
+
+                if (!overlapCheck.iter.hasNext()) {
+                    if (overlapCheck.waveProgressed && !overlapCheck.nextRemaining.isEmpty()) {
+                        LongArrayList tmp = overlapCheck.remaining;
+                        overlapCheck.remaining = overlapCheck.nextRemaining;
+                        overlapCheck.nextRemaining = tmp;
+                        overlapCheck.nextRemaining.clear();
+                        overlapCheck.iter = overlapCheck.remaining.iterator();
+                        overlapCheck.waveProgressed = false;
+                    } else {
+                        overlapCheck.iter = null;
+                    }
+                }
+            }
+        } finally {
+            proxiedWorld.virtualAir = null;
+            proxiedWorld.virtualPlaced = null;
+            proxiedWorld.seenMoves = null;
+            proxiedWorld.discoveredMoves = null;
+        }
+
+        return true;
+    }
+
+    @FSM.Transition(from = State.NAMES.CHECK_OVERLAP_SUPPORT, to = State.NAMES.COLLECT_OVERLAPS)
+    protected boolean overlapSupportNeedsRecollect() {
+        if (
+            overlapCheck != null &&
+                overlapCheck.iter == null &&
+                (!overlapCheck.expandQueue.isEmpty() || !overlapCheck.nextRemaining.isEmpty())
+        ) {
+            if (overlapCheck.expandQueue.isEmpty()) {
+                LongArrayList tmp = overlapCheck.toRemove;
+                overlapCheck.toRemove = overlapCheck.nextRemaining;
+                overlapCheck.nextRemaining = tmp;
+                overlapCheck.nextRemaining.clear();
+            }
+            return true;
+        }
+        return false;
+    }
+
+    @FSM.Transition(from = State.NAMES.CHECK_OVERLAP_SUPPORT, to = State.NAMES.COMMIT_OVERLAPS)
+    protected boolean overlapSupportReady() {
+        if (
+            overlapCheck != null &&
+                overlapCheck.iter == null &&
+                overlapCheck.expandQueue.isEmpty() &&
+                overlapCheck.nextRemaining.isEmpty()
+        ) {
+            overlapCheck.iter = overlapCheck.seen.iterator();
+            return true;
+        }
+        return false;
+    }
+
+    @FSM.Event(State.NAMES.COMMIT_OVERLAPS)
+    protected boolean commitOverlaps() {
+        if (overlapCheck == null || overlapCheck.iter == null) return true;
+
+        if (allowedOverlaps == null) allowedOverlaps = new LongOpenHashSet();
+        if (blockedOverlaps == null) blockedOverlaps = new LongOpenHashSet();
+
+        int budget = OVERLAP_CHECK_BATCH;
+        while (budget > 0 && overlapCheck.iter.hasNext()) {
+            long pack = overlapCheck.iter.nextLong();
+            if (overlapCheck.candidates.contains(pack)) {
+                allowedOverlaps.add(pack);
+            } else {
+                blockedOverlaps.add(pack);
+            }
+            budget--;
+        }
+
+        return true;
+    }
+
+    @FSM.Transition(from = State.NAMES.COMMIT_OVERLAPS, to = State.NAMES.GET_TO_MOVE)
+    protected boolean overlapsCommitted() {
+        if (overlapCheck == null || overlapCheck.iter == null || !overlapCheck.iter.hasNext()) {
+            overlapCheck = null;
+            return true;
+        }
+        return false;
+    }
+
     @FSM.Transition(from = State.NAMES.GET_TO_MOVE, to = State.NAMES.MOVE_BLOCK)
     protected boolean timeToMove() {
+        if (overlapCheck != null) return false;
         if (
             movesBudget == 0 ||
                 moves.isEmpty() ||
@@ -550,11 +808,12 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
                 (secondPass && secondPassRemaining == 0) ||
                 shuffledWithoutProgress >= moves.size()
         ) {
-            if (!moves.isEmpty() && toMove.isEmpty() && shuffledWithoutProgress >= moves.size()) {
+            if (!firstPass && !secondPass && !moves.isEmpty() && toMove.isEmpty() && shuffledWithoutProgress >= moves.size()) {
                 shuffledWithoutProgress = 0;
-                if (!moveUnsupported) {
-                    moveUnsupported = true;
+                if (!moveOnOverlapping) {
+                    moveOnOverlapping = true;
                 } else {
+                    clearOverlapCaches();
                     sendErrorToPlayer(
                         player,
                         "mm.info.error.could_not_move",
@@ -583,13 +842,15 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
         Location s = move.src;
         Location d = move.dest;
 
-        BlockSpec source = move.snapshotted() ? move.spec : BlockSpec.fromBlock(this.source, s.getWorld(), s.x, s.y, s.z);
-        if (source.isAir()) {
+        MovePreview preview = previewMove(move);
+        if (preview == null) {
             movesTable.remove(move.pack);
             movesDestTable.remove(move.destPack);
             shuffledMoveWithoutProgress = 0;
             return true;
         }
+
+        BlockSpec source = preview.spec;
 
         BlockSpec.fromBlock(target, d.getWorld(), d.x, d.y, d.z);
 
@@ -600,7 +861,7 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
         int sourceMeta = move.snapshotted() ? move.metadata : s.getWorld().getBlockMetadata(s.x, s.y, s.z);
 
         // if we can't move the source block then skip it for now
-        if (!canStayAt(proxiedWorld, d.x, d.y, d.z, source.getBlock(), sourceMeta, source) || !hasMultipartSupport(proxiedWorld, s, d, move)) {
+        if (!hasSupportAtDest(proxiedWorld, move, preview)) {
             toMove.addLast(move);
             shuffledMoveWithoutProgress++;
             return true;
@@ -666,7 +927,7 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
 
     @FSM.Transition(from = State.NAMES.MOVE_BLOCK, to = State.NAMES.POST_MOVE)
     protected boolean blocksMoved() {
-        return toMove.isEmpty() || movesBudget != 0 || shuffledMoveWithoutProgress >= toMove.size();
+        return toMove.isEmpty() || movesBudget != 0 || moveOperation >= toMoveAmount || shuffledMoveWithoutProgress >= toMove.size();
     }
 
     @FSM.Event(State.NAMES.POST_MOVE)
@@ -682,13 +943,16 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
             );
         }
 
-        if (!moves.isEmpty() && !toMove.isEmpty() && shuffledWithoutProgress + shuffledMoveWithoutProgress > getRemainingAmount()) {
+        if (
+            !firstPass && !secondPass && !moves.isEmpty() && !toMove.isEmpty() && shuffledWithoutProgress + shuffledMoveWithoutProgress > getRemainingAmount()
+        ) {
             shuffledMoveWithoutProgress = 0;
             shuffledWithoutProgress = 0;
 
-            if (!moveUnsupported) {
-                moveUnsupported = true;
+            if (!moveOnOverlapping) {
+                moveOnOverlapping = true;
             } else {
+                clearOverlapCaches();
                 sendErrorToPlayer(
                     player,
                     "mm.info.error.could_not_move",
@@ -751,6 +1015,9 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
             }
         }
 
+        Move prevContextMove = moveContext.move;
+        boolean prevContextFromSrc = moveContext.fromSrc;
+
         try {
             moveContext.move = move;
             moveContext.fromSrc = false;
@@ -761,12 +1028,54 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
             for (EntityItem item : BlockCaptureDrops.stopCapturingDropEntities(d.getWorld())) {
                 storeDroppedItem(item);
             }
+
+            moveContext.move = prevContextMove;
+            moveContext.fromSrc = prevContextFromSrc;
         }
 
         movesTable.remove(move.pack);
         movesDestTable.remove(move.destPack);
 
         return true;
+    }
+
+    protected void expandOverlapMove(long pack) {
+        if (!overlapCheck.seen.add(pack)) return;
+
+        Move move = movesTable.get(pack);
+        if (move == null) return;
+        if (blockedOverlaps != null && blockedOverlaps.contains(pack)) return;
+
+        MovePreview preview = previewMove(move);
+        if (preview == null) return;
+        if (!move.snapshotted() && preview.block.getBlockHardness(move.src.getWorld(), move.src.x, move.src.y, move.src.z) < 0) return;
+        if (
+            move.dest.getWorld()
+                .getBlock(move.dest.x, move.dest.y, move.dest.z)
+                .getBlockHardness(move.dest.getWorld(), move.dest.x, move.dest.y, move.dest.z) < 0
+        ) return;
+        if (
+            !move.validated &&
+                (!buildable.isEditable(move.src.getWorld(), move.src.x, move.src.y, move.src.z, false) ||
+                    !buildable.isEditable(move.dest.getWorld(), move.dest.x, move.dest.y, move.dest.z, true))
+        ) {
+            return;
+        }
+
+        overlapCheck.candidates.add(pack);
+        overlapCheck.previews.put(pack, preview);
+
+        if (!canPlaceDirectly(move.dest) && move.src.getWorld() == move.dest.getWorld()) {
+            Move waiting = movesTable.get(move.destPack);
+            if (waiting != null && !waiting.snapshotted() && !overlapCheck.seen.contains(waiting.pack)) {
+                overlapCheck.expandQueue.enqueue(waiting.pack);
+            }
+        }
+
+        Move other = getOtherHalf(move);
+        if (other != null && !overlapCheck.seen.contains(other.pack)) {
+            overlapCheck.expandQueue.enqueue(other.pack);
+        }
     }
 
     protected void storeDroppedItem(EntityItem item) {
@@ -804,9 +1113,18 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
                 String sideText = spec.getProperty(CopyableProperty.FACING);
                 if (sideText == null) return false;
                 ForgeDirection side = ForgeDirection.valueOf(sideText.toUpperCase());
+                if (side.offsetY != 0 || side == ForgeDirection.UNKNOWN) return false;
 
                 if (!world.getBlock(x - side.offsetX, y - side.offsetY, z - side.offsetZ).getMaterial().isSolid()) return false;
             }
+        }
+
+        if (block instanceof BlockLadder) {
+            String sideText = spec.getProperty(CopyableProperty.FACING);
+            if (sideText == null) return false;
+            ForgeDirection side = ForgeDirection.valueOf(sideText.toUpperCase());
+            if (side.offsetY != 0 || side == ForgeDirection.UNKNOWN) return false;
+            if (!world.isSideSolid(x - side.offsetX, y, z - side.offsetZ, side)) return false;
         }
 
         if (block instanceof BlockTorch) {
@@ -851,6 +1169,104 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
         } else {
             return MultipartAnalysisResult.hasSupportAt(s.getWorld().getTileEntity(s.x, s.y, s.z), world, d.x, d.y, d.z);
         }
+    }
+
+    protected MovePreview previewMove(Move move) {
+        if (move.snapshotted()) {
+            if (move.spec == null || move.spec.isAir()) return null;
+
+            Block block = move.spec.getBlock();
+            int meta = proxiedWorld.getTransformedMeta(block, move.metadata, move.spec);
+            MultipartAnalysisResult.PartData[] fmpParts = (Mods.ForgeMultipart.isModLoaded() && move.state instanceof FMPBlock fmp) ?
+                fmp.parts() :
+                null;
+            return new MovePreview(block, meta, move.spec, fmpParts);
+        }
+
+        Location s = move.src;
+        Location d = move.dest;
+        World sw = s.getWorld();
+
+        if (sw.isAirBlock(s.x, s.y, s.z)) return null;
+
+        int rawMeta = sw.getBlockMetadata(s.x, s.y, s.z);
+        BlockSpec spec = BlockSpec.fromBlock(new BlockSpec(), sw, s.x, s.y, s.z);
+        if (spec.isAir()) return null;
+
+        MultipartAnalysisResult.PartData[] fmpParts = null;
+        int effectiveMeta = rawMeta;
+
+        if (state.config.transform != null) {
+            if (Mods.ForgeMultipart.isModLoaded() && BlockMovers.getBlockMover(sw, s.x, s.y, s.z) instanceof FMPBlockMover) {
+                fmpParts = previewFmpParts(move);
+            } else if (spec.properties != null && !spec.properties.isEmpty()) {
+                PendingBlock pendingBlock = spec.instantiate(d.getWorld(), d.x, d.y, d.z);
+                pendingBlock.transform(state.config.transform);
+                spec = (BlockSpec) pendingBlock.spec;
+                effectiveMeta = proxiedWorld.getTransformedMeta(spec.getBlock(), rawMeta, spec);
+            }
+        }
+
+        return new MovePreview(spec.getBlock(), effectiveMeta, spec, fmpParts);
+    }
+
+    @Optional(Mods.Names.FORGE_MULTIPART)
+    protected MultipartAnalysisResult.PartData[] previewFmpParts(Move move) {
+        Move prevContextMove = moveContext.move;
+        boolean prevContextFromSrc = moveContext.fromSrc;
+
+        moveContext.move = move;
+        moveContext.fromSrc = true;
+
+        try {
+            FMPBlock fmp = FMPBlockMover.INSTANCE.snapshot(moveContext, move.src.getWorld(), move.src.x, move.src.y, move.src.z);
+            return fmp.parts();
+        } finally {
+            moveContext.move = prevContextMove;
+            moveContext.fromSrc = prevContextFromSrc;
+        }
+    }
+
+    protected boolean hasSupportAtDest(World checkWorld, Move move, MovePreview preview) {
+        Location s = move.src;
+        Location d = move.dest;
+
+        if (!canStayAt(checkWorld, d.x, d.y, d.z, preview.block, preview.meta, preview.spec)) return false;
+        if (!Mods.ForgeMultipart.isModLoaded()) return true;
+        if (preview.fmpParts != null) { return MultipartAnalysisResult.hasSupportAt(preview.fmpParts, checkWorld, d.x, d.y, d.z); }
+
+        return hasMultipartSupport(checkWorld, s, d, move);
+    }
+
+    protected boolean canDestinationClear(Move move, LongSet candidates) {
+        if (canPlaceDirectly(move.dest)) return true;
+        if (move.src.getWorld() != move.dest.getWorld()) return false;
+
+        Move waiting = movesTable.get(move.destPack);
+
+        return waiting != null && !waiting.snapshotted() && candidates.contains(waiting.pack);
+    }
+
+    protected boolean hasOtherHalfIn(Move move, LongSet candidates) {
+        Move other = getOtherHalf(move);
+        return other == null || candidates.contains(other.pack);
+    }
+
+    protected void clearOverlapCaches() {
+        allowedOverlaps = null;
+        blockedOverlaps = null;
+    }
+
+    protected boolean canPlaceDirectly(Location d) {
+        World dw = d.getWorld();
+        Block targetBlock = dw.getBlock(d.x, d.y, d.z);
+        if (targetBlock.getBlockHardness(dw, d.x, d.y, d.z) < 0) return false;
+
+        return switch (state.config.removeMode) {
+            case NONE -> targetBlock.isAir(dw, d.x, d.y, d.z);
+            case REPLACEABLE -> targetBlock.isReplaceable(dw, d.x, d.y, d.z);
+            case ALL -> true;
+        };
     }
 
     /**
@@ -978,6 +1394,7 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
         public BlockSpec spec;
         public PendingBlock pending;
         public int metadata;
+        public boolean validated;
 
         public Move(Location src, Location dest) {
             this.src = src;
@@ -999,13 +1416,26 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
 
             spec = BlockSpec.fromBlock(new BlockSpec(), src.getWorld(), src.x, src.y, src.z);
             pending = spec.instantiate(dest.getWorld(), dest.x, dest.y, dest.z);
+
+            if (ctx.getConfig().transform != null) {
+                pending.transform(ctx.getConfig().transform);
+                spec = (BlockSpec) pending.spec;
+            }
         }
 
         public void place(MoveApplyContext ctx, World world) {
             if (mover == null || state == null || pending == null) return;
 
             mover.place(ctx, world, dest.x, dest.y, dest.z, state);
-            pending.apply(ctx, world);
+        }
+
+        public void clearSnapshot() {
+            if (!snapshotted()) return;
+
+            mover = null;
+            state = null;
+            spec = null;
+            pending = null;
         }
     }
 
@@ -1148,6 +1578,40 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
         }
     }
 
+    protected static class MovePreview {
+
+        public final Block block;
+        public final int meta;
+        public final BlockSpec spec;
+        public final MultipartAnalysisResult.PartData[] fmpParts;
+
+        public MovePreview(Block block, int meta, BlockSpec spec, MultipartAnalysisResult.PartData[] fmpParts) {
+            this.block = block;
+            this.meta = meta;
+            this.spec = spec;
+            this.fmpParts = fmpParts;
+        }
+    }
+
+    protected static class OverlapCheck {
+
+        protected final LongOpenHashSet seen = new LongOpenHashSet();
+        protected final LongOpenHashSet candidates = new LongOpenHashSet();
+        protected final Long2ObjectMap<MovePreview> previews = new Long2ObjectOpenHashMap<>();
+        protected final LongArrayFIFOQueue expandQueue = new LongArrayFIFOQueue();
+        protected LongArrayList toRemove = new LongArrayList();
+        protected final Long2ObjectMap<MovePreview> placedByDest = new Long2ObjectOpenHashMap<>();
+        protected LongArrayList remaining = new LongArrayList();
+        protected LongArrayList nextRemaining = new LongArrayList();
+
+        protected LongIterator iter;
+        protected boolean waveProgressed;
+
+        OverlapCheck(long startPack) {
+            expandQueue.enqueue(startPack);
+        }
+    }
+
     protected class InterceptedWorld extends World {
 
         protected final World world;
@@ -1219,6 +1683,10 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
          **/
         @Override
         public boolean setBlock(int x, int y, int z, Block block, int meta, int flags) {
+            return setBlockInternal(x, y, z, block, meta, flags, false);
+        }
+
+        private boolean setBlockInternal(int x, int y, int z, Block block, int meta, int flags, boolean forceMoveRemoval) {
             Move move = null;
 
             long packedCoord = CoordinatePacker.pack(x, y, z);
@@ -1235,12 +1703,22 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
                 }
             }
 
-            boolean isMoveSnapshotted = move != null && move.snapshotted();
+            boolean isMoveSnapshotted = !forceMoveRemoval && move != null && move.snapshotted();
 
             if (move != null && !move.snapshotted()) {
                 worldMoveContext.move = move;
                 worldMoveContext.fromSrc = true;
                 move.snapshot(worldMoveContext);
+            }
+
+            // Snapshot the other half before removing this block so partner-dependent properties
+            // (such as BlockDoor upper half reading facing/open from y - 1) see the intact block.
+            Move otherHalfMove = move != null ? getOtherHalf(move) : null;
+            boolean shouldRemoveOtherHalf = otherHalfMove != null && !otherHalfMove.snapshotted();
+            if (shouldRemoveOtherHalf) {
+                worldMoveContext.move = otherHalfMove;
+                worldMoveContext.fromSrc = true;
+                otherHalfMove.snapshot(worldMoveContext);
             }
 
             boolean shouldRemoveBlock = (move != null && !isMoveSnapshotted) || block == null || block == Blocks.air;
@@ -1289,8 +1767,15 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
             if (block != null && block != Blocks.air && !(move != null && !isMoveSnapshotted)) {
                 LongList prevDefer = ChestNotificationDeferral.pushDefer(deferredChestNotifications);
                 boolean success;
+                int placeMeta = meta;
+                if (state.config.transform != null && world == state.config.coordC.getWorld() && movesDestTable.containsKey(packedCoord)) {
+                    Move destMove = movesTable.get(movesDestTable.get(packedCoord));
+                    if (destMove != null && destMove.snapshotted() && destMove.spec != null && destMove.spec.getBlock() == block) {
+                        placeMeta = proxiedWorld.getTransformedMeta(block, meta, destMove.spec);
+                    }
+                }
                 try {
-                    success = world.setBlock(x, y, z, block, meta, flags & ~1);
+                    success = world.setBlock(x, y, z, block, placeMeta, flags & ~1);
                 } finally {
                     ChestNotificationDeferral.restoreDefer(prevDefer);
                 }
@@ -1302,14 +1787,28 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
             }
 
             // Remove the other-half
-            Move otherHalfMove = move != null ? getOtherHalf(move) : null;
-            if (otherHalfMove != null && !otherHalfMove.snapshotted()) {
-                this.setBlockToAir(otherHalfMove.src.x, otherHalfMove.src.y, otherHalfMove.src.z);
+            if (shouldRemoveOtherHalf) {
+                this.setBlockInternal(otherHalfMove.src.x, otherHalfMove.src.y, otherHalfMove.src.z, Blocks.air, 0, 3, true);
             }
 
             if (world == state.config.coordC.getWorld() && movesDestTable.containsKey(packedCoord)) {
                 long moveCoord = movesDestTable.remove(packedCoord);
                 Move destMove = movesTable.remove(moveCoord);
+
+                if (destMove != null && destMove.snapshotted()) {
+                    // This is the current placing move
+                    // apply the PendingBlock properties here
+
+                    Move prevContextMove = moveContext.move;
+                    boolean prevContextFromSrc = moveContext.fromSrc;
+
+                    moveContext.move = destMove;
+                    moveContext.fromSrc = false;
+                    destMove.pending.apply(moveContext, this, true);
+
+                    moveContext.move = prevContextMove;
+                    moveContext.fromSrc = prevContextFromSrc;
+                }
 
                 Move otherHalfDestMove = destMove != null ? getOtherHalf(destMove) : null;
 
@@ -1562,7 +2061,7 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
             long packedCoord = CoordinatePacker.pack(x, y, z);
             Move move = world == state.config.coordA.getWorld() ? movesTable.get(packedCoord) : null;
 
-            if (move != null && !move.snapshotted() && blockIn.getMaterial() == Material.piston && eventId == 0) return;
+            if (move != null && !move.snapshotted() && blockIn.getMaterial() == Material.piston) return;
 
             world.addBlockEvent(x, y, z, blockIn, eventId, eventParameter);
         }
@@ -1589,29 +2088,139 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
 
     /**
      * An extended version of ProxiedWorld where it would also return air block
-     * if the target block is the destionation of a pending move
+     * if the target block is the destination of a pending move, or virtually placed/cleared
+     * blocks during overlap checks and transformed-metadata probing.
      */
     protected class ProxiedMoveWorld extends ProxiedWorld {
+
+        public LongSet virtualAir;
+        public Long2ObjectMap<MovePreview> virtualPlaced;
+        public LongSet seenMoves;
+        public LongArrayFIFOQueue discoveredMoves;
+        public boolean probingMeta;
+        public Block probeBlock = Blocks.air;
+        public int probeMeta;
 
         public ProxiedMoveWorld(World world) {
             super(world);
         }
 
+        private void recordDiscovered(long srcPack) {
+            if (discoveredMoves != null && seenMoves != null && !seenMoves.contains(srcPack)) {
+                discoveredMoves.enqueue(srcPack);
+            }
+        }
+
+        public int getTransformedMeta(Block block, int rawMeta, BlockSpec spec) {
+            if (state.config.transform == null || spec.properties == null || spec.properties.isEmpty()) { return rawMeta; }
+
+            probeBlock = block;
+            probeMeta = rawMeta;
+            probingMeta = true;
+
+            try {
+                Map<String, BlockProperty<?>> props = new Object2ObjectOpenHashMap<>();
+                BlockPropertyRegistry.getProperties(this, 0, 0, 0, props);
+
+                for (CopyableProperty property : CopyableProperty.VALUES) {
+                    String value = spec.getProperty(property);
+                    if (value == null) continue;
+
+                    BlockProperty<?> prop = props.get(property.toString());
+                    if (prop == null) continue;
+
+                    try {
+                        prop.setValueFromText(this, 0, 0, 0, value);
+                    } catch (Exception ignored) {}
+                }
+
+                return probeMeta;
+            } finally {
+                probingMeta = false;
+                probeBlock = Blocks.air;
+            }
+        }
+
         @Override
         public Block getBlock(int aX, int aY, int aZ) {
-            if (movesDestTable.containsKey(CoordinatePacker.pack(aX, aY, aZ))) return Blocks.air;
+            if (probingMeta) { return (aX == 0 && aY == 0 && aZ == 0) ? probeBlock : Blocks.air; }
+
+            if (aX == airX && aY == airY && aZ == airZ) { return Blocks.air; }
+
+            if (this.world == state.config.coordA.getWorld()) {
+                long packed = CoordinatePacker.pack(aX, aY, aZ);
+
+                if (virtualPlaced != null) {
+                    MovePreview placed = virtualPlaced.get(packed);
+                    if (placed != null) return placed.block;
+                }
+
+                if (movesDestTable.containsKey(packed)) {
+                    recordDiscovered(movesDestTable.get(packed));
+                    return Blocks.air;
+                }
+
+                if (virtualAir != null) {
+                    if (virtualAir.contains(packed)) return Blocks.air;
+                    if (movesTable.containsKey(packed)) recordDiscovered(packed);
+                }
+            }
+
             return super.getBlock(aX, aY, aZ);
         }
 
         @Override
         public int getBlockMetadata(int aX, int aY, int aZ) {
-            if (movesDestTable.containsKey(CoordinatePacker.pack(aX, aY, aZ))) return 0;
+            if (probingMeta) { return (aX == 0 && aY == 0 && aZ == 0) ? probeMeta : 0; }
+
+            if (aX == airX && aY == airY && aZ == airZ) return 0;
+
+            if (this.world == state.config.coordA.getWorld()) {
+                long packed = CoordinatePacker.pack(aX, aY, aZ);
+
+                if (virtualPlaced != null) {
+                    MovePreview placed = virtualPlaced.get(packed);
+                    if (placed != null) return placed.meta;
+                }
+
+                if (movesDestTable.containsKey(packed)) {
+                    recordDiscovered(movesDestTable.get(packed));
+                    return 0;
+                }
+
+                if (virtualAir != null) {
+                    if (virtualAir.contains(packed)) return 0;
+                    if (movesTable.containsKey(packed)) recordDiscovered(packed);
+                }
+            }
+
             return super.getBlockMetadata(aX, aY, aZ);
         }
 
         @Override
         public TileEntity getTileEntity(int aX, int aY, int aZ) {
+            if (probingMeta) return null;
+            if (aX == airX && aY == airY && aZ == airZ) return null;
+
+            if (this.world == state.config.coordA.getWorld()) {
+                long packed = CoordinatePacker.pack(aX, aY, aZ);
+
+                if (virtualPlaced != null && virtualPlaced.containsKey(packed)) return null;
+                if (movesDestTable.containsKey(packed)) return null;
+                if (virtualAir != null && virtualAir.contains(packed)) return null;
+            }
+
             return super.getTileEntity(aX, aY, aZ);
+        }
+
+        @Override
+        public boolean setBlockMetadataWithNotify(int aX, int aY, int aZ, int aMeta, int aFlags) {
+            if (probingMeta && aX == 0 && aY == 0 && aZ == 0) {
+                probeMeta = aMeta;
+                return true;
+            }
+
+            return false;
         }
     }
 }

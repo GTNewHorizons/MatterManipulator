@@ -1,18 +1,38 @@
 package com.recursive_pineapple.matter_manipulator.common.building.movers;
 
 import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.nbt.NBTTagList;
 import net.minecraft.tileentity.TileEntity;
+import net.minecraft.util.ChatComponentTranslation;
 import net.minecraft.world.World;
 
+import net.minecraftforge.common.util.ForgeDirection;
+
+import gregtech.api.covers.CoverRegistry;
+import gregtech.api.enums.GTValues;
+import gregtech.api.interfaces.metatileentity.IConnectable;
 import gregtech.api.interfaces.metatileentity.IMetaTileEntity;
 import gregtech.api.interfaces.tileentity.IGregTechTileEntity;
 import gregtech.api.interfaces.tileentity.IIC2Enet;
 import gregtech.api.metatileentity.BaseMetaTileEntity;
+import gregtech.api.metatileentity.CoverableTileEntity;
+import gregtech.api.metatileentity.implementations.MTEBasicMachine;
+import gregtech.api.metatileentity.implementations.MTEEnhancedMultiBlockBase;
+import gregtech.api.metatileentity.implementations.MTEFluidPipe;
+import gregtech.api.metatileentity.implementations.MTEHatchMaintenance;
+import gregtech.common.covers.Cover;
 import gregtech.common.tileentities.machines.MTEHatchCraftingInputME;
 import gregtech.common.tileentities.machines.MTEHatchCraftingInputSlave;
 
 import com.gtnewhorizon.gtnhlib.util.CoordinatePacker;
+import com.gtnewhorizon.structurelib.alignment.IAlignment;
+import com.gtnewhorizon.structurelib.alignment.IAlignmentProvider;
+import com.gtnewhorizon.structurelib.alignment.enumerable.ExtendedFacing;
+import com.gtnewhorizon.structurelib.alignment.enumerable.Flip;
+import com.recursive_pineapple.matter_manipulator.common.items.manipulator.Transform;
+import com.recursive_pineapple.matter_manipulator.common.utils.MMUtils;
 
+import gtnhlanth.common.beamline.MTEBeamlinePipe;
 import it.unimi.dsi.fastutil.longs.Long2LongMap;
 import it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
@@ -45,6 +65,10 @@ public class GTBlockMover extends StandardBlockMover {
                 getTracker(ctx).onMasterSnapshot(CoordinatePacker.pack(x, y, z), getProxyPositions(buffer));
             } else if (imte instanceof MTEHatchCraftingInputSlave) {
                 getTracker(ctx).onProxySnapshot(CoordinatePacker.pack(x, y, z));
+            }
+
+            if (ctx.getConfig().transform != null) {
+                transformNBT(ctx, ctx.getConfig().transform, igte, igte.getMetaTileEntity(), gtBlock.tileData());
             }
         }
 
@@ -111,6 +135,119 @@ public class GTBlockMover extends StandardBlockMover {
                 LINK_TRACKER_KEY,
                 k -> new CraftingInputLinkTracker()
             );
+    }
+
+    protected void transformNBT(MoveApplyContext ctx, Transform transform, IGregTechTileEntity igte, IMetaTileEntity imte, NBTTagCompound nbt) {
+        ForgeDirection mMainFacing = null;
+        ForgeDirection mFacing = null;
+        ExtendedFacing extendedFacing = null;
+
+        if (imte instanceof MTEBasicMachine bm) {
+            mMainFacing = bm.mMainFacing;
+        }
+
+        if (imte instanceof IAlignmentProvider provider) {
+            IAlignment alignment = provider.getAlignment();
+            if (alignment != null) {
+                extendedFacing = alignment.getExtendedFacing();
+            }
+        } else {
+            mFacing = MMUtils.nullIfUnknown(igte.getFrontFacing());
+        }
+
+        if (imte instanceof MTEBasicMachine bm && mMainFacing != null) {
+            mMainFacing = transform.apply(mMainFacing);
+
+            if (mMainFacing == ForgeDirection.DOWN || mMainFacing == ForgeDirection.UP) return;
+
+            nbt.setInteger("mMainFacing", mMainFacing.ordinal());
+        }
+
+        if (imte instanceof IAlignmentProvider provider) {
+            IAlignment alignment = provider.getAlignment();
+            if (alignment != null && extendedFacing != null) {
+                extendedFacing = transform.apply(extendedFacing);
+
+                // maintenance hatches can be rotated but not flipped
+                if (!alignment.isNewExtendedFacingValid(extendedFacing)) {
+                    extendedFacing = ExtendedFacing.of(extendedFacing.getDirection(), extendedFacing.getRotation(), Flip.NONE);
+                }
+
+                if (alignment.isNewExtendedFacingValid(extendedFacing)) {
+                    nbt.setShort("mFacing", (short) extendedFacing.getDirection().ordinal());
+
+                    if (imte instanceof MTEHatchMaintenance) {
+                        nbt.setByte("mRotation", (byte) extendedFacing.getRotation().getIndex());
+                    }
+
+                    if (imte instanceof MTEEnhancedMultiBlockBase<?>) {
+                        nbt.setByte("eRotation", (byte) extendedFacing.getRotation().getIndex());
+                        nbt.setByte("eFlip", (byte) extendedFacing.getFlip().getIndex());
+                    }
+                } else {
+                    ctx.error(
+                        new ChatComponentTranslation(
+                            "mm.info.error.could_not_set_direction_to",
+                            new ChatComponentTranslation(MMUtils.getFacingUnlocalizedName(extendedFacing))
+                        )
+                    );
+                    return;
+                }
+            }
+        } else if (mFacing != null) {
+            mFacing = transform.apply(mFacing);
+
+            if (imte instanceof MTEBasicMachine ? mFacing == mMainFacing : !igte.isValidFacing(mFacing)) return;
+
+            nbt.setShort("mFacing", (short) mFacing.ordinal());
+        }
+
+        // check for connections
+        if (imte instanceof IConnectable connectable && shouldMutateConnections(connectable)) {
+            byte mConnections = 0;
+
+            for (ForgeDirection dir : ForgeDirection.VALID_DIRECTIONS) {
+                if (connectable.isConnectedAtSide(dir)) {
+                    mConnections |= dir.flag;
+                }
+            }
+
+            mConnections = transform.applyBits(mConnections);
+            mConnections = (byte) (mConnections | nbt.getByte("mConnections") & ~0x3f);
+
+            nbt.setByte("mConnections", mConnections);
+        }
+
+        if (imte instanceof MTEFluidPipe fluidPipe) {
+            byte mDisableInput = transform.applyBits(fluidPipe.mDisableInput);
+            nbt.setByte("mDisableInput", mDisableInput);
+        }
+
+        if (igte instanceof CoverableTileEntity coverable) {
+            NBTTagList coverList = new NBTTagList();
+            byte[] oldRedstoneSided = nbt.getByteArray("mRedstoneSided");
+            byte[] mRedstoneSided = new byte[6];
+            byte mStrongRedstone = transform.applyBits(coverable.getStrongRedstone());
+
+            for (ForgeDirection side : ForgeDirection.VALID_DIRECTIONS) {
+                ForgeDirection newSide = transform.apply(side);
+
+                mRedstoneSided[newSide.ordinal()] = oldRedstoneSided[side.ordinal()];
+
+                Cover cover = coverable.getCoverAtSide(side);
+                if (!cover.isValid()) continue;
+
+                NBTTagCompound coverNbt = new NBTTagCompound();
+                coverNbt.setByte("s", (byte) newSide.ordinal());
+                CoverRegistry.writeCoverToNbt(cover, coverNbt);
+
+                coverList.appendTag(coverNbt);
+            }
+
+            nbt.setTag(GTValues.NBT.COVERS, coverList);
+            nbt.setByte("mStrongRedstone", mStrongRedstone);
+            nbt.setByteArray("mRedstoneSided", mRedstoneSided);
+        }
     }
 
     private static LongList getProxyPositions(MTEHatchCraftingInputME buffer) {
@@ -241,5 +378,13 @@ public class GTBlockMover extends StandardBlockMover {
             );
             waitingProxies.computeIfAbsent(oldMasterPos, k -> new LongArrayList()).add(newProxyPos);
         }
+    }
+
+    private boolean shouldMutateConnections(IConnectable conn) {
+        if (conn instanceof MTEPipeLaser) return false;
+        if (conn instanceof MTEPipeData) return false;
+        if (conn instanceof MTEBeamlinePipe) return false;
+
+        return true;
     }
 }
