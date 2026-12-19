@@ -20,10 +20,13 @@ import com.recursive_pineapple.matter_manipulator.common.building.CopyableProper
 import com.recursive_pineapple.matter_manipulator.common.compat.DirectionBlockProperty.AbstractDirectionBlockProperty;
 
 import thaumcraft.common.tiles.TileAlembic;
+import thaumcraft.common.tiles.TileArcaneBore;
+import thaumcraft.common.tiles.TileArcaneBoreBase;
 import thaumcraft.common.tiles.TileArcaneLamp;
 import thaumcraft.common.tiles.TileArcaneLampFertility;
 import thaumcraft.common.tiles.TileArcaneLampGrowth;
 import thaumcraft.common.tiles.TileBellows;
+import thaumcraft.common.tiles.TileBrainbox;
 import thaumcraft.common.tiles.TileCentrifuge;
 import thaumcraft.common.tiles.TileCrystal;
 import thaumcraft.common.tiles.TileEssentiaCrystalizer;
@@ -43,11 +46,12 @@ public class ThaumcraftFacingProperty<T extends TileEntity> extends AbstractDire
     private final BiConsumer<T, ForgeDirection> setter;
 
     private ThaumcraftFacingProperty(
+        CopyableProperty name,
         Class<T> tileClass,
         Function<T, ForgeDirection> getter,
         BiConsumer<T, ForgeDirection> setter
     ) {
-        super(CopyableProperty.FACING.toString());
+        super(name.toString());
 
         this.tileClass = tileClass;
         this.getter = getter;
@@ -70,7 +74,18 @@ public class ThaumcraftFacingProperty<T extends TileEntity> extends AbstractDire
             of(TileCentrifuge.class, t -> t.facing, (t, dir) -> t.facing = dir),
             of(TileArcaneLamp.class, t -> t.facing, (t, dir) -> t.facing = dir),
             of(TileArcaneLampGrowth.class, t -> t.facing, (t, dir) -> t.facing = dir),
-            of(TileArcaneLampFertility.class, t -> t.facing, (t, dir) -> t.facing = dir)
+            of(TileArcaneLampFertility.class, t -> t.facing, (t, dir) -> t.facing = dir),
+            of(TileBrainbox.class, t -> t.facing, (t, dir) -> t.facing = dir),
+
+            of(TileArcaneBoreBase.class, t -> t.orientation, (t, dir) -> t.orientation = dir),
+            of(TileArcaneBore.class, t -> t.baseOrientation, (t, dir) -> t.baseOrientation = dir),
+
+            new ThaumcraftFacingProperty<>(
+                CopyableProperty.FORWARD,
+                TileArcaneBore.class,
+                t -> t.orientation,
+                (t, dir) -> t.setOrientation(dir, true)
+            )
         );
     }
 
@@ -79,7 +94,7 @@ public class ThaumcraftFacingProperty<T extends TileEntity> extends AbstractDire
         Function<T, ForgeDirection> getter,
         BiConsumer<T, ForgeDirection> setter
     ) {
-        return new ThaumcraftFacingProperty<>(tileClass, getter, setter);
+        return new ThaumcraftFacingProperty<>(CopyableProperty.FACING, tileClass, getter, setter);
     }
 
     private static <T extends TileEntity> ThaumcraftFacingProperty<T> ofSideNum(

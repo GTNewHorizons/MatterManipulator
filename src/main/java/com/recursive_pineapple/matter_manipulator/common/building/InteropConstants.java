@@ -4,10 +4,13 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.function.IntPredicate;
 
+import javax.annotation.Nullable;
+
 import net.minecraft.block.Block;
 import net.minecraft.block.material.MaterialLiquid;
 import net.minecraft.block.material.MaterialTransparent;
 import net.minecraft.init.Blocks;
+import net.minecraft.item.Item;
 import net.minecraft.world.World;
 
 import net.minecraftforge.common.util.ForgeDirection;
@@ -15,10 +18,13 @@ import net.minecraftforge.oredict.OreDictionary;
 
 import gregtech.api.GregTechAPI;
 
+import com.gtnewhorizon.gtnhlib.util.data.BlockMeta;
 import com.gtnewhorizon.gtnhlib.util.data.IMod;
+import com.gtnewhorizon.gtnhlib.util.data.ImmutableBlockMeta;
 import com.gtnewhorizon.gtnhlib.util.data.LazyBlock;
 import com.recursive_pineapple.matter_manipulator.asm.Optional;
 import com.recursive_pineapple.matter_manipulator.common.utils.LazyBlockSpec;
+import com.recursive_pineapple.matter_manipulator.common.utils.MMUtils;
 import com.recursive_pineapple.matter_manipulator.common.utils.MMValues;
 import com.recursive_pineapple.matter_manipulator.common.utils.Mods;
 import com.recursive_pineapple.matter_manipulator.common.utils.Mods.Names;
@@ -75,20 +81,28 @@ public class InteropConstants {
         UNKNOWN
     }
 
-    private static final class AttachedBlock {
+    private static class ModBlock {
 
         final LazyBlock block;
         final IntPredicate meta;
-        final Support support;
 
-        AttachedBlock(IMod mod, String blockName, IntPredicate meta, Support support) {
+        ModBlock(IMod mod, String blockName, IntPredicate meta) {
             this.block = new LazyBlock(mod, blockName, MMValues.W);
             this.meta = meta;
-            this.support = support;
         }
 
         boolean matches(Block block, int meta) {
             return this.block.isPresent() && this.block.matches(block, MMValues.W) && this.meta.test(meta);
+        }
+    }
+
+    private static final class AttachedBlock extends ModBlock {
+
+        final Support support;
+
+        AttachedBlock(IMod mod, String blockName, IntPredicate meta, Support support) {
+            super(mod, blockName, meta);
+            this.support = support;
         }
     }
 
@@ -105,14 +119,47 @@ public class InteropConstants {
         // thaumatorium
         new AttachedBlock(Mods.Thaumcraft, "blockMetalDevice", meta -> meta == 10 || meta == 11, Support.UNKNOWN),
         // mnemonic matrix
-        new AttachedBlock(Mods.Thaumcraft, "blockMetalDevice", meta -> meta == 12, Support.UNKNOWN),
+        new AttachedBlock(Mods.Thaumcraft, "blockMetalDevice", meta -> meta == 12, Support.FACING),
         // arcane bore
-        new AttachedBlock(Mods.Thaumcraft, "blockWoodenDevice", meta -> meta == 5, Support.UNKNOWN),
+        new AttachedBlock(Mods.Thaumcraft, "blockWoodenDevice", meta -> meta == 5, Support.OPPOSITE),
         // mirrors
         new AttachedBlock(Mods.Thaumcraft, "blockMirror", meta -> true, Support.UNKNOWN),
 
         new AttachedBlock(Mods.OpenComputers, "keyboard", meta -> true, Support.UNKNOWN)
     );
+
+    /**
+     * Forming costs vis so we need to transform structure parts into their respective blocks
+     */
+    private static final List<ModBlock> FORMED_BLOCKS = Arrays.asList(
+        // infusion altar pillar
+        new ModBlock(Mods.Thaumcraft, "blockStoneDevice", meta -> meta == 3 || meta == 4),
+        // thaumatorium
+        new ModBlock(Mods.Thaumcraft, "blockMetalDevice", meta -> meta == 10 || meta == 11),
+        // infernal furnace
+        new ModBlock(Mods.Thaumcraft, "blockArcaneFurnace", meta -> true),
+        // advanced alchemical furnace
+        new ModBlock(Mods.Thaumcraft, "blockAlchemyFurnace", meta -> true)
+    );
+
+    /**
+     * @return the block to copy instead of original, air if it nothing, null to copy it as it is
+     */
+    @Nullable
+    public static ImmutableBlockMeta copyAs(Block block, int meta) {
+        for (ModBlock formed : FORMED_BLOCKS) {
+            if (!formed.matches(block, meta)) continue;
+
+            Item drop = MMUtils.getItemDropped(block, meta);
+            Block dropBlock = drop == null ? null : Block.getBlockFromItem(drop);
+
+            if (dropBlock == null || dropBlock == Blocks.air) return new BlockMeta(Blocks.air, 0);
+
+            return new BlockMeta(dropBlock, block.damageDropped(meta));
+        }
+
+        return null;
+    }
 
     public static boolean isAttachedBlock(Block block, int meta) {
         for (AttachedBlock attached : ATTACHED_BLOCKS) {

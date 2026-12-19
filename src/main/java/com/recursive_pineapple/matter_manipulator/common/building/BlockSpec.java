@@ -30,6 +30,7 @@ import cpw.mods.fml.common.registry.GameRegistry.UniqueIdentifier;
 import com.google.gson.JsonElement;
 import com.google.gson.annotations.SerializedName;
 import com.gtnewhorizon.gtnhlib.chat.customcomponents.ChatComponentItemName;
+import com.gtnewhorizon.gtnhlib.util.data.ImmutableBlockMeta;
 import com.recursive_pineapple.matter_manipulator.MMMod;
 import com.recursive_pineapple.matter_manipulator.common.compat.BlockProperty;
 import com.recursive_pineapple.matter_manipulator.common.compat.BlockPropertyRegistry;
@@ -430,6 +431,13 @@ public class BlockSpec implements ImmutableBlockSpec {
     public static BlockSpec fromBlock(BlockSpec pooled, World world, int x, int y, int z, Block block, int blockMeta) {
         // invisible blocks that count as air like arcane lamp's light
         if (block != Blocks.air && block.isAir(world, x, y, z)) return BlockSpec.air();
+
+        ImmutableBlockMeta copyAs = InteropConstants.copyAs(block, blockMeta);
+        if (copyAs != null) {
+            if (copyAs.getBlock() == Blocks.air) return BlockSpec.air();
+
+            return fromStack(pooled, new ItemStack(copyAs.getBlock(), 1, copyAs.getBlockMeta()));
+        }
 
         BlockSpec spec = pooled != null ? pooled.reset() : new BlockSpec();
 

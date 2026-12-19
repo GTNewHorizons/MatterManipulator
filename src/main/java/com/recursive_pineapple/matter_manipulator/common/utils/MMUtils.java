@@ -1630,10 +1630,14 @@ public class MMUtils {
         Item item = Item.getItemFromBlock(block);
 
         if (item == null) {
-            item = block.getItemDropped(metadata, RNG, 0);
+            item = getItemDropped(block, metadata);
         }
 
         return item;
+    }
+
+    public static Item getItemDropped(Block block, int metadata) {
+        return block.getItemDropped(metadata, RNG, 0);
     }
 
     public static Block getBlockFromItem(Item item, int metadata) {
