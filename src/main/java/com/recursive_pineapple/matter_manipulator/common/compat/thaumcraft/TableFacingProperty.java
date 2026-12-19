@@ -1,4 +1,4 @@
-package com.recursive_pineapple.matter_manipulator.common.compat;
+package com.recursive_pineapple.matter_manipulator.common.compat.thaumcraft;
 
 import net.minecraft.world.World;
 

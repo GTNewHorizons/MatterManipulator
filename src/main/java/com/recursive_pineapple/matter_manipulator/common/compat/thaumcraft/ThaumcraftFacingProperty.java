@@ -1,4 +1,4 @@
-package com.recursive_pineapple.matter_manipulator.common.compat;
+package com.recursive_pineapple.matter_manipulator.common.compat.thaumcraft;
 
 import static net.minecraftforge.common.util.ForgeDirection.UNKNOWN;
 
@@ -41,7 +41,7 @@ import thaumcraft.common.tiles.TileVisRelay;
  */
 public class ThaumcraftFacingProperty<T extends TileEntity> extends AbstractDirectionBlockProperty {
 
-    final Class<T> tileClass;
+    public final Class<T> tileClass;
     private final Function<T, ForgeDirection> getter;
     private final BiConsumer<T, ForgeDirection> setter;
 
@@ -58,7 +58,7 @@ public class ThaumcraftFacingProperty<T extends TileEntity> extends AbstractDire
         this.setter = setter;
     }
 
-    static List<ThaumcraftFacingProperty<?>> all() {
+    public static List<ThaumcraftFacingProperty<?>> all() {
         return Arrays.asList(
             ofSideNum(TileVisRelay.class, t -> t.orientation, (t, side) -> t.orientation = (short) side),
 

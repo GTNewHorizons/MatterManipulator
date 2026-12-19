@@ -1,8 +1,9 @@
-package com.recursive_pineapple.matter_manipulator.common.compat;
+package com.recursive_pineapple.matter_manipulator.common.compat.thaumcraft;
 
 import net.minecraft.world.World;
 
 import com.recursive_pineapple.matter_manipulator.common.building.CopyableProperty;
+import com.recursive_pineapple.matter_manipulator.common.compat.IntegerProperty;
 
 import thaumcraft.common.tiles.TileVisRelay;
 

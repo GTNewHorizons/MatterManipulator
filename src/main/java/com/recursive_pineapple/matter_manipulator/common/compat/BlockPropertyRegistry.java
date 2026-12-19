@@ -73,6 +73,12 @@ import com.recursive_pineapple.matter_manipulator.asm.Optional;
 import com.recursive_pineapple.matter_manipulator.common.building.InteropConstants;
 import com.recursive_pineapple.matter_manipulator.common.compat.BooleanProperty.FlagBooleanProperty;
 import com.recursive_pineapple.matter_manipulator.common.compat.DirectionBlockProperty.AbstractDirectionBlockProperty;
+import com.recursive_pineapple.matter_manipulator.common.compat.thaumcraft.BannerDesignProperty;
+import com.recursive_pineapple.matter_manipulator.common.compat.thaumcraft.BannerFacingProperty;
+import com.recursive_pineapple.matter_manipulator.common.compat.thaumcraft.BannerRotationProperty;
+import com.recursive_pineapple.matter_manipulator.common.compat.thaumcraft.TableFacingProperty;
+import com.recursive_pineapple.matter_manipulator.common.compat.thaumcraft.ThaumcraftFacingProperty;
+import com.recursive_pineapple.matter_manipulator.common.compat.thaumcraft.VisRelayColorProperty;
 import com.recursive_pineapple.matter_manipulator.common.utils.MMUtils;
 import com.recursive_pineapple.matter_manipulator.common.utils.Mods;
 import com.recursive_pineapple.matter_manipulator.common.utils.Mods.Names;
@@ -100,6 +106,7 @@ import li.cil.oc.common.tileentity.Transposer;
 import li.cil.oc.common.tileentity.traits.Rotatable;
 import lombok.SneakyThrows;
 import thaumcraft.common.config.ConfigBlocks;
+import thaumcraft.common.tiles.TileBanner;
 import thaumcraft.common.tiles.TileTable;
 import thaumcraft.common.tiles.TileVisRelay;
 import thaumic.tinkerer.common.block.tile.tablet.TileAnimationTablet;
@@ -1389,6 +1396,10 @@ public class BlockPropertyRegistry {
 
         registerTileEntityInterfaceProperty(TileVisRelay.class, new VisRelayColorProperty());
         registerTileEntityInterfaceProperty(TileTable.class, new TableFacingProperty());
+        registerTileEntityInterfaceProperty(TileBanner.class, new BannerFacingProperty());
+        registerTileEntityInterfaceProperty(TileBanner.class, new BannerRotationProperty());
+        registerIntrinsicProperty(ConfigBlocks.blockWoodenDevice, new BannerDesignProperty());
+        registerProperty(ConfigBlocks.blockChestHungry, DirectionBlockProperty.facing());
 
         // side, +6 for the ess mirror
         registerProperty(
