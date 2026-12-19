@@ -459,8 +459,8 @@ public class BlockPropertyRegistry {
         );
 
         registerBlockInterfaceProperty(BlockPistonBase.class, powered);
-        registerBlockInterfaceProperty(BlockPistonBase.class, DirectionBlockProperty.facing(0b111, 3, 4, 1, 2, 0, 5));
-        registerBlockInterfaceProperty(BlockPistonExtension.class, DirectionBlockProperty.facing(0b111, 3, 4, 1, 2, 0, 5));
+        registerBlockInterfaceProperty(BlockPistonBase.class, DirectionBlockProperty.facing(0b111, 2, 3, 4, 5, 1, 0));
+        registerBlockInterfaceProperty(BlockPistonExtension.class, DirectionBlockProperty.facing(0b111, 2, 3, 4, 5, 1, 0));
 
         registerBlockInterfaceProperty(
             BlockSlab.class,
@@ -624,7 +624,7 @@ public class BlockPropertyRegistry {
                 @Override
                 public ForgeDirection getValue(World world, int x, int y, int z) {
                     int meta = world.getBlockMetadata(x, y, z);
-                    if (meta == 8) {
+                    if ((meta & 8) != 0) {
                         y--;
                         if (!(world.getBlock(x, y, z) instanceof BlockDoor)) return ForgeDirection.UNKNOWN;
                         meta = world.getBlockMetadata(x, y, z);
@@ -641,20 +641,23 @@ public class BlockPropertyRegistry {
                 @Override
                 public void setValue(World world, int x, int y, int z, ForgeDirection value) {
                     int meta = world.getBlockMetadata(x, y, z);
-                    if (meta == 8) {
+                    if ((meta & 8) != 0) {
                         y--;
                         if (!(world.getBlock(x, y, z) instanceof BlockDoor)) return;
                         meta = world.getBlockMetadata(x, y, z);
                     }
 
-                    meta &= ~0b11;
-                    meta |= switch (value) {
+                    int dirBits = switch (value) {
                         case WEST -> 0;
                         case NORTH -> 1;
                         case EAST -> 2;
                         case SOUTH -> 3;
-                        default -> 1;
+                        default -> -1;
                     };
+                    if (dirBits == -1) return;
+
+                    meta &= ~0b11;
+                    meta |= dirBits;
 
                     world.setBlockMetadataWithNotify(x, y, z, meta, 2);
                 }
@@ -672,18 +675,18 @@ public class BlockPropertyRegistry {
                 @Override
                 public boolean getBoolean(World world, int x, int y, int z) {
                     int meta = world.getBlockMetadata(x, y, z);
-                    if (meta == 8) {
+                    if ((meta & 8) != 0) {
                         y--;
                         if (!(world.getBlock(x, y, z) instanceof BlockDoor)) return false;
                         meta = world.getBlockMetadata(x, y, z);
                     }
-                    return meta >= 4;
+                    return (meta & 4) != 0;
                 }
 
                 @Override
                 public void setBoolean(World world, int x, int y, int z, boolean value) {
                     int meta = world.getBlockMetadata(x, y, z);
-                    if (meta == 8) {
+                    if ((meta & 8) != 0) {
                         y--;
                         if (!(world.getBlock(x, y, z) instanceof BlockDoor)) return;
                         meta = world.getBlockMetadata(x, y, z);
@@ -754,7 +757,7 @@ public class BlockPropertyRegistry {
             }
         );
 
-        registerBlockInterfaceProperty(BlockDispenser.class, DirectionBlockProperty.facing());
+        registerBlockInterfaceProperty(BlockDispenser.class, DirectionBlockProperty.facing(0b111, 2, 3, 4, 5, 1, 0));
 
         registerProperty(
             Arrays.asList(Blocks.unpowered_comparator, Blocks.powered_comparator),
@@ -770,7 +773,7 @@ public class BlockPropertyRegistry {
                 .map(Arrays.asList("comparator", "subtractor"))
         );
 
-        registerBlockInterfaceProperty(BlockHopper.class, DirectionBlockProperty.facing());
+        registerBlockInterfaceProperty(BlockHopper.class, DirectionBlockProperty.facing(0b111, 2, 3, 4, 5, 1, 0));
 
         registerBlockInterfaceProperty(
             BlockFenceGate.class,
@@ -778,7 +781,7 @@ public class BlockPropertyRegistry {
         );
         registerBlockInterfaceProperty(BlockFenceGate.class, BooleanProperty.flag("open", 0b100));
 
-        registerBlockInterfaceProperty(BlockBed.class, DirectionBlockProperty.facing(0b111, 2, 0, 1, 3, 0, 0));
+        registerBlockInterfaceProperty(BlockBed.class, DirectionBlockProperty.facing(0b11, 2, 0, 1, 3, -1, -1));
     }
 
     public static enum RailMode {
