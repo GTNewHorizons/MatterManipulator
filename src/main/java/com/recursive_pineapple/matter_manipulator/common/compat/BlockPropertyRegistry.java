@@ -28,11 +28,11 @@ import net.minecraft.block.BlockFenceGate;
 import net.minecraft.block.BlockFurnace;
 import net.minecraft.block.BlockHopper;
 import net.minecraft.block.BlockLadder;
-import net.minecraft.block.BlockLog;
 import net.minecraft.block.BlockPistonBase;
 import net.minecraft.block.BlockPistonExtension;
 import net.minecraft.block.BlockPumpkin;
 import net.minecraft.block.BlockRedstoneLight;
+import net.minecraft.block.BlockRotatedPillar;
 import net.minecraft.block.BlockSlab;
 import net.minecraft.block.BlockStairs;
 import net.minecraft.block.BlockTorch;
@@ -99,6 +99,8 @@ import li.cil.oc.common.item.data.TransposerData;
 import li.cil.oc.common.tileentity.Transposer;
 import li.cil.oc.common.tileentity.traits.Rotatable;
 import lombok.SneakyThrows;
+import thaumcraft.common.config.ConfigBlocks;
+import thaumcraft.common.tiles.TileTable;
 import thaumcraft.common.tiles.TileVisRelay;
 import thaumic.tinkerer.common.block.tile.tablet.TileAnimationTablet;
 
@@ -292,8 +294,9 @@ public class BlockPropertyRegistry {
     // #region Vanilla
 
     private static void initVanilla() {
+        // logs and modded pillars(e.g BlockMagicalLog)
         registerBlockInterfaceProperty(
-            BlockLog.class,
+            BlockRotatedPillar.class,
             DirectionBlockProperty.facing(
                 0b1100,
                 dir -> switch (dir) {
@@ -1385,6 +1388,13 @@ public class BlockPropertyRegistry {
         }
 
         registerTileEntityInterfaceProperty(TileVisRelay.class, new VisRelayColorProperty());
+        registerTileEntityInterfaceProperty(TileTable.class, new TableFacingProperty());
+
+        // side, +6 for the ess mirror
+        registerProperty(
+            ConfigBlocks.blockMirror,
+            DirectionBlockProperty.facing((dir, meta) -> dir.ordinal() + (meta >= 6 ? 6 : 0), meta -> ForgeDirection.VALID_DIRECTIONS[meta % 6])
+        );
     }
 
     // #endregion

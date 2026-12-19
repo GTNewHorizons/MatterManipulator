@@ -456,7 +456,7 @@ public class BlockSpec implements ImmutableBlockSpec {
             }
         }
 
-        int itemMeta = block.getDamageValue(world, x, y, z);
+        int itemMeta = InteropConstants.getItemMeta(world, x, y, z, block, blockMeta);
 
         spec.metadata = itemMeta;
         spec.item = Optional.ofNullable(item);

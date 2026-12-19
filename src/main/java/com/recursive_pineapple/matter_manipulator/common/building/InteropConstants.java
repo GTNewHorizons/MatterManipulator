@@ -2,6 +2,7 @@ package com.recursive_pineapple.matter_manipulator.common.building;
 
 import java.util.Arrays;
 import java.util.List;
+import java.util.function.IntFunction;
 import java.util.function.IntPredicate;
 
 import javax.annotation.Nullable;
@@ -96,6 +97,15 @@ public class InteropConstants {
         }
     }
 
+    @Nullable
+    private static <T extends ModBlock> T find(List<T> entries, Block block, int meta) {
+        for (T entry : entries) {
+            if (entry.matches(block, meta)) return entry;
+        }
+
+        return null;
+    }
+
     private static final class AttachedBlock extends ModBlock {
 
         final Support support;
@@ -116,57 +126,110 @@ public class InteropConstants {
         new AttachedBlock(Mods.Thaumcraft, "blockCrystal", meta -> meta <= 6, Support.OPPOSITE),
         // arcane lamp, lamp of growth
         new AttachedBlock(Mods.Thaumcraft, "blockMetalDevice", meta -> meta == 7 || meta == 8, Support.FACING),
-        // thaumatorium
-        new AttachedBlock(Mods.Thaumcraft, "blockMetalDevice", meta -> meta == 10 || meta == 11, Support.UNKNOWN),
         // mnemonic matrix
         new AttachedBlock(Mods.Thaumcraft, "blockMetalDevice", meta -> meta == 12, Support.FACING),
         // arcane bore
         new AttachedBlock(Mods.Thaumcraft, "blockWoodenDevice", meta -> meta == 5, Support.OPPOSITE),
         // mirrors
-        new AttachedBlock(Mods.Thaumcraft, "blockMirror", meta -> true, Support.UNKNOWN),
+        new AttachedBlock(Mods.Thaumcraft, "blockMirror", meta -> true, Support.OPPOSITE),
 
         new AttachedBlock(Mods.OpenComputers, "keyboard", meta -> true, Support.UNKNOWN)
     );
 
+    private static final class HalfBlock extends ModBlock {
+
+        final IntFunction<ForgeDirection> otherHalf;
+
+        HalfBlock(IMod mod, String blockName, IntPredicate meta, IntFunction<ForgeDirection> otherHalf) {
+            super(mod, blockName, meta);
+            this.otherHalf = otherHalf;
+        }
+    }
+
+    /**
+     * Two-block structures where each half breaks without the other, like doors
+     */
+    private static final List<HalfBlock> HALF_BLOCKS = Arrays.asList(
+        // infusion altar pillars
+        new HalfBlock(Mods.Thaumcraft, "blockStoneDevice", meta -> meta == 3 || meta == 4, meta -> meta == 3 ? ForgeDirection.UP : ForgeDirection.DOWN),
+        // thaumatorium
+        new HalfBlock(Mods.Thaumcraft, "blockMetalDevice", meta -> meta == 10 || meta == 11, meta -> meta == 10 ? ForgeDirection.UP : ForgeDirection.DOWN),
+        // research table: part1: 2-5, part2: 6-9, just table: 0-1
+        new HalfBlock(Mods.Thaumcraft, "blockTable", meta -> meta >= 2 && meta <= 9, meta -> ForgeDirection.getOrientation(meta < 6 ? meta : meta - 4))
+    );
+
+    private enum OnMove {
+        MOVE_KEEP_FORMED,
+        MOVE_AS_PARTS
+    }
+
+    private static final class FormedBlock extends ModBlock {
+
+        final OnMove onMove;
+
+        FormedBlock(IMod mod, String blockName, IntPredicate meta, OnMove onMove) {
+            super(mod, blockName, meta);
+            this.onMove = onMove;
+        }
+    }
+
     /**
      * Forming costs vis so we need to transform structure parts into their respective blocks
      */
-    private static final List<ModBlock> FORMED_BLOCKS = Arrays.asList(
+    private static final List<FormedBlock> FORMED_BLOCKS = Arrays.asList(
         // infusion altar pillar
-        new ModBlock(Mods.Thaumcraft, "blockStoneDevice", meta -> meta == 3 || meta == 4),
+        new FormedBlock(Mods.Thaumcraft, "blockStoneDevice", meta -> meta == 3 || meta == 4, OnMove.MOVE_KEEP_FORMED),
         // thaumatorium
-        new ModBlock(Mods.Thaumcraft, "blockMetalDevice", meta -> meta == 10 || meta == 11),
+        new FormedBlock(Mods.Thaumcraft, "blockMetalDevice", meta -> meta == 10 || meta == 11, OnMove.MOVE_KEEP_FORMED),
+
         // infernal furnace
-        new ModBlock(Mods.Thaumcraft, "blockArcaneFurnace", meta -> true),
+        new FormedBlock(Mods.Thaumcraft, "blockArcaneFurnace", meta -> true, OnMove.MOVE_AS_PARTS),
         // advanced alchemical furnace
-        new ModBlock(Mods.Thaumcraft, "blockAlchemyFurnace", meta -> true)
+        new FormedBlock(Mods.Thaumcraft, "blockAlchemyFurnace", meta -> true, OnMove.MOVE_AS_PARTS)
     );
 
+    private static final ModBlock MIRROR = new ModBlock(Mods.Thaumcraft, "blockMirror", meta -> true);
+
     /**
-     * @return the block to copy instead of original, air if it nothing, null to copy it as it is
+     * @return the block a formed structure part is copied as, air if it drops nothing, null if it isn't one
      */
     @Nullable
     public static ImmutableBlockMeta copyAs(Block block, int meta) {
-        for (ModBlock formed : FORMED_BLOCKS) {
-            if (!formed.matches(block, meta)) continue;
+        return find(FORMED_BLOCKS, block, meta) != null ? getPart(block, meta) : null;
+    }
 
-            Item drop = MMUtils.getItemDropped(block, meta);
-            Block dropBlock = drop == null ? null : Block.getBlockFromItem(drop);
+    /**
+     * @return the block a structure part was built from, air if it drops nothing
+     */
+    public static ImmutableBlockMeta getPart(Block block, int meta) {
+        Item drop = MMUtils.getItemDropped(block, meta);
+        Block dropBlock = drop == null ? null : Block.getBlockFromItem(drop);
 
-            if (dropBlock == null || dropBlock == Blocks.air) return new BlockMeta(Blocks.air, 0);
+        if (dropBlock == null || dropBlock == Blocks.air) return new BlockMeta(Blocks.air, 0);
 
-            return new BlockMeta(dropBlock, block.damageDropped(meta));
-        }
+        return new BlockMeta(dropBlock, block.damageDropped(meta));
+    }
 
-        return null;
+    public static int getItemMeta(World world, int x, int y, int z, Block block, int meta) {
+        if (MIRROR.matches(block, meta)) return meta >= 6 ? 6 : 0;
+
+        return block.getDamageValue(world, x, y, z);
     }
 
     public static boolean isAttachedBlock(Block block, int meta) {
-        for (AttachedBlock attached : ATTACHED_BLOCKS) {
-            if (attached.matches(block, meta)) return true;
-        }
+        return find(ATTACHED_BLOCKS, block, meta) != null || find(HALF_BLOCKS, block, meta) != null;
+    }
 
-        return false;
+    public static boolean movesAsParts(Block block, int meta) {
+        FormedBlock formed = find(FORMED_BLOCKS, block, meta);
+
+        return formed != null && formed.onMove == OnMove.MOVE_AS_PARTS;
+    }
+
+    public static ForgeDirection getOtherHalf(Block block, int meta) {
+        HalfBlock half = find(HALF_BLOCKS, block, meta);
+
+        return half != null ? half.otherHalf.apply(meta) : ForgeDirection.UNKNOWN;
     }
 
     public static boolean needsSupport(ImmutableBlockSpec spec) {
@@ -180,17 +243,15 @@ public class InteropConstants {
     }
 
     private static ForgeDirection getSupportSide(ImmutableBlockSpec spec) {
-        for (AttachedBlock attached : ATTACHED_BLOCKS) {
-            if (!attached.matches(spec.getBlock(), spec.getBlockMeta())) continue;
+        AttachedBlock attached = find(ATTACHED_BLOCKS, spec.getBlock(), spec.getBlockMeta());
 
-            return switch (attached.support) {
-                case FACING -> getFacing(spec);
-                case OPPOSITE -> getFacing(spec).getOpposite();
-                case UNKNOWN -> ForgeDirection.UNKNOWN;
-            };
-        }
+        if (attached == null) return ForgeDirection.UNKNOWN;
 
-        return ForgeDirection.UNKNOWN;
+        return switch (attached.support) {
+            case FACING -> getFacing(spec);
+            case OPPOSITE -> getFacing(spec).getOpposite();
+            case UNKNOWN -> ForgeDirection.UNKNOWN;
+        };
     }
 
     private static ForgeDirection getFacing(ImmutableBlockSpec spec) {

@@ -179,7 +179,7 @@ public class PendingMove extends AbstractBuildable implements IBuildable {
                 continue;
             }
 
-            if (source.getBlock().getBlockHardness(world, s.x, s.y, s.z) < 0) {
+            if (world.getBlock(s.x, s.y, s.z).getBlockHardness(world, s.x, s.y, s.z) < 0) {
                 sendErrorToPlayer(
                     player,
                     "mm.info.error.could_not_move_invulnerable_block.new",
@@ -240,6 +240,7 @@ public class PendingMove extends AbstractBuildable implements IBuildable {
             }
 
             int[] otherHalf = getOtherHalf(world, s.x, s.y, s.z);
+            Block sourceBlock = world.getBlock(s.x, s.y, s.z);
 
             // try to move the source block into the (now empty) target block
             boolean moved = moveBlock(this, world, s, source, d, target);
@@ -265,7 +266,7 @@ public class PendingMove extends AbstractBuildable implements IBuildable {
             if (moved && otherHalf != null) {
                 int ox = s.x + otherHalf[0], oy = s.y + otherHalf[1], oz = s.z + otherHalf[2];
 
-                if (isInSourceRegion(ox, oy, oz) && world.getBlock(ox, oy, oz) == source.getBlock()) {
+                if (isInSourceRegion(ox, oy, oz) && world.getBlock(ox, oy, oz) == sourceBlock) {
                     moves.addLast(
                         Pair.of(
                             new Location(s.worldId, ox, oy, oz),
@@ -349,7 +350,13 @@ public class PendingMove extends AbstractBuildable implements IBuildable {
                 sign * toHead[0], 0, sign * toHead[1]
             };
         } else {
-            return null;
+            ForgeDirection half = InteropConstants.getOtherHalf(block, meta);
+
+            if (half == ForgeDirection.UNKNOWN) return null;
+
+            offset = new int[] {
+                half.offsetX, half.offsetY, half.offsetZ
+            };
         }
 
         return world.getBlock(x + offset[0], y + offset[1], z + offset[2]) == block ? offset : null;
@@ -357,7 +364,8 @@ public class PendingMove extends AbstractBuildable implements IBuildable {
 
     /** Whether the source block can be at the destination. */
     public static boolean canStayAt(World world, Location s, Location d, ImmutableBlockSpec source) {
-        Block block = source.getBlock();
+        // the spec may be a copyAs substitute, the real block is in the world
+        Block block = world.getBlock(s.x, s.y, s.z);
 
         // an upper half only fits on its lower half, which canPlaceBlockAt never accepts
         if (isTwoHigh(block) && (world.getBlockMetadata(s.x, s.y, s.z) & 8) != 0) { return world.getBlock(d.x, d.y - 1, d.z) == block; }
