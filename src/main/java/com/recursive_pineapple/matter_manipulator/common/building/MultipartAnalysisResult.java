@@ -10,6 +10,7 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.ChatComponentText;
+import net.minecraft.util.ChatComponentTranslation;
 import net.minecraft.util.IChatComponent;
 import net.minecraft.world.World;
 
@@ -103,7 +104,7 @@ public class MultipartAnalysisResult implements ITileAnalysisIntegration {
         return result;
     }
 
-    private static PartData capturePart(TMultiPart part) {
+    public static PartData capturePart(TMultiPart part) {
         PartData data = new PartData();
 
         data.typeId = part.getType();
@@ -139,7 +140,7 @@ public class MultipartAnalysisResult implements ITileAnalysisIntegration {
 
         for (PartData data : sorted) {
             if (!hasSupportBlock(world, data, x, y, z)) {
-                ctx.warn(new ChatComponentText("Could not place " + data.typeId + ": no support block"));
+                ctx.warn(new ChatComponentTranslation("mm.info.warning.fmp.could_not_place_no_support", data.typeId));
                 continue;
             }
 
@@ -191,6 +192,17 @@ public class MultipartAnalysisResult implements ITileAnalysisIntegration {
         return false;
     }
 
+    /** Whether any part needs a neighbouring block to stay, such as a wire or gate. Microblocks don't. */
+    public static boolean hasAttachedParts(PartData[] parts) {
+        if (parts == null) return false;
+
+        for (PartData data : parts) {
+            if (data != null && data.typeId != null && !data.typeId.startsWith("mcr_")) return true;
+        }
+
+        return false;
+    }
+
     /** Whether every part of a multipart in the world would have its support block if it was at the given position. */
     public static boolean hasSupportAt(TileEntity tile, World world, int x, int y, int z) {
         if (!(tile instanceof TileMultipart multipart)) return true;
@@ -214,19 +226,8 @@ public class MultipartAnalysisResult implements ITileAnalysisIntegration {
         return true;
     }
 
-    /** Whether any part needs a neighbouring block to stay, such as a wire or gate. Microblocks don't. */
-    public boolean hasAttachedParts() {
-        if (parts == null) return false;
-
-        for (PartData data : parts) {
-            if (data != null && data.typeId != null && !data.typeId.startsWith("mcr_")) return true;
-        }
-
-        return false;
-    }
-
     /** Whether every part would have its support block at the given position. */
-    public boolean hasSupport(World world, int x, int y, int z) {
+    public static boolean hasSupportAt(PartData[] parts, World world, int x, int y, int z) {
         if (parts == null) return true;
 
         for (PartData data : parts) {
@@ -236,7 +237,17 @@ public class MultipartAnalysisResult implements ITileAnalysisIntegration {
         return true;
     }
 
-    private static boolean hasSupportBlock(World world, PartData data, int x, int y, int z) {
+    /** Whether any part needs a neighbouring block to stay, such as a wire or gate. Microblocks don't. */
+    public boolean hasAttachedParts() {
+        return hasAttachedParts(parts);
+    }
+
+    /** Whether every part would have its support block at the given position. */
+    public boolean hasSupport(World world, int x, int y, int z) {
+        return hasSupportAt(parts, world, x, y, z);
+    }
+
+    public static boolean hasSupportBlock(World world, PartData data, int x, int y, int z) {
         if (data.typeId == null || data.typeId.startsWith("mcr_")) return true;
         if (data.nbt == null) return true;
 
@@ -271,7 +282,7 @@ public class MultipartAnalysisResult implements ITileAnalysisIntegration {
                 .leftBoolean();
 
             if (!ok) {
-                ctx.warn(new ChatComponentText("Could not find item: " + stack.getDisplayName()));
+                ctx.warn(new ChatComponentTranslation("mm.info.warning.could_not_find_item", stack.getDisplayName()));
 
                 for (ItemStack refund : consumed) {
                     ctx.givePlayerItems(refund);
@@ -290,7 +301,7 @@ public class MultipartAnalysisResult implements ITileAnalysisIntegration {
 
         if (part == null) {
             refundPartItems(ctx, data);
-            ctx.error(new ChatComponentText("Could not create multipart: " + data.typeId));
+            ctx.error(new ChatComponentTranslation("mm.info.error.fmp.could_not_create_part", data.typeId));
             return false;
         }
 
@@ -309,12 +320,12 @@ public class MultipartAnalysisResult implements ITileAnalysisIntegration {
                     coord.z
                 );
                 refundPartItems(ctx, data);
-                ctx.warn(new ChatComponentText("Could not place multipart: " + data.typeId));
+                ctx.warn(new ChatComponentTranslation("mm.info.warning.fmp.could_not_place", data.typeId));
             }
         } catch (Exception e) {
             MMMod.LOG.error("Failed to add multipart " + data.typeId, e);
             refundPartItems(ctx, data);
-            ctx.error(new ChatComponentText("Failed to add multipart: " + data.typeId));
+            ctx.error(new ChatComponentTranslation("mm.info.error.fmp.failed_to_place", data.typeId));
             return false;
         }
 
@@ -333,7 +344,7 @@ public class MultipartAnalysisResult implements ITileAnalysisIntegration {
     }
 
     // Don't use sendDescPacket here, it causes null-bounds crashes from redundant tile reconstruction.
-    private static void syncTileToClient(World world, int x, int y, int z) {
+    public static void syncTileToClient(World world, int x, int y, int z) {
         TileEntity te = world.getTileEntity(x, y, z);
         if (te instanceof TileMultipart tile) {
             tile.markDirty();
@@ -451,7 +462,7 @@ public class MultipartAnalysisResult implements ITileAnalysisIntegration {
         }
     }
 
-    private static int getPartOrder(PartData data) {
+    public static int getPartOrder(PartData data) {
         if (data == null || data.typeId == null) return 1;
 
         return switch (data.typeId) {

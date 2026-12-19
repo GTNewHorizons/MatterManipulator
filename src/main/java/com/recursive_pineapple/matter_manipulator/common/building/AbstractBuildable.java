@@ -6,6 +6,7 @@ import static com.recursive_pineapple.matter_manipulator.common.utils.Mods.GregT
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.function.BooleanSupplier;
@@ -37,6 +38,9 @@ import gregtech.api.interfaces.tileentity.ICoverable;
 import gregtech.api.interfaces.tileentity.IGregTechTileEntity;
 import gregtech.api.interfaces.tileentity.IRedstoneEmitter;
 import gregtech.api.util.GTUtility;
+import gregtech.common.covers.Cover;
+import gregtech.common.covers.CoverChest;
+import gregtech.common.tileentities.machines.MTEHatchCraftingInputME;
 import gregtech.common.tileentities.machines.outputme.MTEHatchOutputBusME;
 import gregtech.common.tileentities.machines.outputme.MTEHatchOutputME;
 import gregtech.common.tileentities.storage.MTEDigitalChestBase;
@@ -54,6 +58,7 @@ import appeng.api.util.AEColor;
 import appeng.helpers.ICustomNameObject;
 import appeng.parts.AEBasePart;
 
+import com.cleanroommc.modularui.utils.item.IItemHandlerModifiable;
 import com.recursive_pineapple.matter_manipulator.GlobalMMConfig.BuildingConfig;
 import com.recursive_pineapple.matter_manipulator.asm.Optional;
 import com.recursive_pineapple.matter_manipulator.common.items.MMUpgrades;
@@ -71,6 +76,7 @@ import com.recursive_pineapple.matter_manipulator.mixin.BlockCaptureDrops;
 
 import org.joml.Vector3d;
 
+import codechicken.enderstorage.common.TileFrequencyOwner;
 import crazypants.enderio.conduit.IConduit;
 import crazypants.enderio.conduit.IConduitBundle;
 import it.unimi.dsi.fastutil.Pair;
@@ -183,8 +189,11 @@ public class AbstractBuildable extends MMInventory {
         boolean gt = Mods.GregTech.isModLoaded();
         boolean eio = Mods.EnderIO.isModLoaded();
 
-        if (ae && gt) emptySuperchest(te);
-        if (ae && gt && BuildingConfig.meEmptying) emptyMEOutput(te);
+        if (ae && gt) {
+            emptySuperchest(te);
+            emptyCraftingInputBuffer(te);
+            if (BuildingConfig.meEmptying) emptyMEOutput(te);
+        }
         emptyTileInventory(te);
         emptyTank(te);
         if (gt) removeCovers(te);
@@ -267,8 +276,33 @@ public class AbstractBuildable extends MMInventory {
         }
     }
 
+    @Optional({
+        Names.GREG_TECH_NH, Names.APPLIED_ENERGISTICS2
+    })
+    protected void emptyCraftingInputBuffer(TileEntity te) {
+        if (te instanceof IGregTechTileEntity igte && igte.getMetaTileEntity() instanceof MTEHatchCraftingInputME buffer) {
+            for (var it = buffer.inventories(); it.hasNext();) {
+                var slot = it.next();
+                for (ItemStack item : slot.getItemInputs()) {
+                    givePlayerItems(item);
+                    item.stackSize = 0;
+                }
+                for (FluidStack fluid : slot.getFluidInputs()) {
+                    BigFluidStack bigFluid = BigFluidStack.create(fluid);
+                    bigFluid.setStackSize(GTUtility.getFluidAmount(fluid));
+                    givePlayerFluids(Collections.singletonList(bigFluid));
+
+                    GTUtility.setFluidAmount(fluid, 0);
+                }
+                slot.isEmpty();
+            }
+        }
+    }
+
     protected void emptyTileInventory(TileEntity te) {
         if (te instanceof IInventory inv) {
+            if (Mods.EnderStorage.isModLoaded() && te instanceof TileFrequencyOwner) return;
+
             MMUtils.emptyInventory(this, inv);
         }
     }
@@ -277,6 +311,7 @@ public class AbstractBuildable extends MMInventory {
         if (te instanceof IFluidHandler handler) {
             if (GregTech.isModLoaded() && MMUtils.isStockingHatch(handler)) return;
             if (AppliedEnergistics2.isModLoaded() && MMUtils.isPartHost(handler)) return;
+            if (Mods.EnderStorage.isModLoaded() && handler instanceof TileFrequencyOwner) return;
 
             int i = 0;
             FluidStack fluid;
@@ -293,6 +328,17 @@ public class AbstractBuildable extends MMInventory {
         if (te instanceof ICoverable coverable) {
             for (ForgeDirection side : ForgeDirection.VALID_DIRECTIONS) {
                 if (coverable.hasCoverAtSide(side)) {
+                    Cover cover = coverable.getCoverAtSide(side);
+
+                    if (cover instanceof CoverChest holder) {
+                        IItemHandlerModifiable inv = holder.getItems();
+
+                        for (int i = 0; i < inv.getSlots(); i++) {
+                            ItemStack item = inv.extractItem(i, Integer.MAX_VALUE, false);
+                            givePlayerItems(item);
+                        }
+                    }
+
                     givePlayerItems(coverable.detachCover(side));
                 }
             }

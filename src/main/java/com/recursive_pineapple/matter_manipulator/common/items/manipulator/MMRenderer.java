@@ -359,7 +359,7 @@ public class MMRenderer {
                 lastDrawer = manipulator;
                 needsHintDraw = false;
 
-                drawHints(event, state, player, playerLocation, manipulator.tier.maxRange);
+                drawHints(event, state, player, playerLocation, manipulator.tier.maxRange, true);
             }
         }
     }
@@ -488,7 +488,7 @@ public class MMRenderer {
                     lastDrawer = manipulator;
                     needsHintDraw = false;
 
-                    drawHints(event, state, player, playerLocation, manipulator.tier.maxRange);
+                    drawHints(event, state, player, playerLocation, manipulator.tier.maxRange, state.config.placeMode != PlaceMode.MOVING);
                 }
             }
 
@@ -553,12 +553,13 @@ public class MMRenderer {
         MMState state,
         EntityPlayer player,
         Location playerLocation,
-        int maxRange
+        int maxRange,
+        boolean drawAirHint
     ) {
         RenderHints.INSTANCE.start();
         RenderHints.INSTANCE.setDepthTest(!RenderingConfig.hintsOnTop && state.config.placeMode != PlaceMode.EXCHANGING);
 
-        hintPass = new HintPass(player.worldObj, analysisCache, playerLocation, maxRange);
+        hintPass = new HintPass(player.worldObj, analysisCache, playerLocation, maxRange, drawAirHint);
     }
 
     /** Runs the hint pass for up to {@link #HINT_BUDGET_NANOS} this frame. */
@@ -612,13 +613,15 @@ public class MMRenderer {
         long workNanos;
         /// Blocks within the manipulator's range, and how many of them were compared with the world
         int candidates, compared;
+        boolean drawAirHint;
 
-        HintPass(World world, List<PendingBlock> blocks, Location playerLocation, int maxRange) {
+        HintPass(World world, List<PendingBlock> blocks, Location playerLocation, int maxRange, boolean drawAirHint) {
             this.world = world;
             this.blocks = blocks;
             this.playerLocation = playerLocation;
             this.maxRange = maxRange;
             this.buildable = maxRange * maxRange;
+            this.drawAirHint = drawAirHint;
         }
 
         /** @return True when the pass is done and the hints were handed to {@link RenderHints} */
@@ -699,7 +702,7 @@ public class MMRenderer {
                     tint = ERROR;
                 }
 
-                if (spec.isAir) {
+                if (spec.isAir && drawAirHint) {
                     RenderHints.INSTANCE.addHint(
                         pendingBlock.x,
                         pendingBlock.y,
@@ -708,7 +711,7 @@ public class MMRenderer {
                         StructureLibAPI.HINT_BLOCK_META_ERROR,
                         tint
                     );
-                } else {
+                } else if (!spec.isAir) {
                     RenderHints.INSTANCE.addHint(
                         pendingBlock.x,
                         pendingBlock.y,
