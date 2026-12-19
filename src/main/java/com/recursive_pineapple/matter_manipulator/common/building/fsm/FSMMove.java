@@ -6,6 +6,7 @@ import static com.recursive_pineapple.matter_manipulator.common.utils.MMUtils.se
 
 import java.io.File;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Deque;
 import java.util.IdentityHashMap;
 import java.util.List;
@@ -1205,6 +1206,7 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
             this.rand = new XSTR();
             this.world = world;
             this.chunkProvider = world.getChunkProvider();
+            this.worldAccesses = new ArrayList<>();
         }
 
         @Override
@@ -1460,6 +1462,59 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
         @Override
         public void markBlockForUpdate(int p_147471_1_, int p_147471_2_, int p_147471_3_) {
             world.markBlockForUpdate(p_147471_1_, p_147471_2_, p_147471_3_);
+        }
+
+        @Override
+        public void markBlockRangeForRenderUpdate(int x1, int y1, int z1, int x2, int y2, int z2) {
+            world.markBlockRangeForRenderUpdate(x1, y1, z1, x2, y2, z2);
+        }
+
+        @Override
+        public void func_147479_m(int x, int y, int z) {
+            world.func_147479_m(x, y, z);
+        }
+
+        @Override
+        public void playSoundAtEntity(Entity entity, String soundName, float volume, float pitch) {
+            world.playSoundAtEntity(entity, soundName, volume, pitch);
+        }
+
+        @Override
+        public void playSoundToNearExcept(EntityPlayer player, String soundName, float volume, float pitch) {
+            world.playSoundToNearExcept(player, soundName, volume, pitch);
+        }
+
+        @Override
+        public void playSoundEffect(double x, double y, double z, String soundName, float volume, float pitch) {
+            world.playSoundEffect(x, y, z, soundName, volume, pitch);
+        }
+
+        @Override
+        public void playRecord(String recordName, int x, int y, int z) {
+            world.playRecord(recordName, x, y, z);
+        }
+
+        @Override
+        public void spawnParticle(
+            String particleName,
+            double x,
+            double y,
+            double z,
+            double velocityX,
+            double velocityY,
+            double velocityZ
+        ) {
+            world.spawnParticle(particleName, x, y, z, velocityX, velocityY, velocityZ);
+        }
+
+        @Override
+        public void playBroadcastSound(int id, int x, int y, int z, int data) {
+            world.playBroadcastSound(id, x, y, z, data);
+        }
+
+        @Override
+        public void playAuxSFXAtEntity(EntityPlayer player, int id, int x, int y, int z, int data) {
+            world.playAuxSFXAtEntity(player, id, x, y, z, data);
         }
 
         protected void flushDeferredChestNotifications(int placedX, int placedY, int placedZ) {
