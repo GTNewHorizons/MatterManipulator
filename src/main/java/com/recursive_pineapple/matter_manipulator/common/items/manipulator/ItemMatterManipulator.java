@@ -908,6 +908,24 @@ public class ItemMatterManipulator extends Item implements ISpecialElectricItem,
     }
 
     /**
+     * Removes the last corner from the cable path.
+     *
+     * @return True if a corner was removed, false if no corner can be removed.
+     */
+    public static boolean removeLastCableCorner(MMState state) {
+        if (!canAddCableCorner(state)) return false;
+        if (state.config.cableCorners == null || state.config.cableCorners.isEmpty()) return false;
+
+        state.config.cableCorners.remove(state.config.cableCorners.size() - 1);
+
+        if (state.config.cableCorners.isEmpty()) {
+            state.config.cableCorners = null;
+        }
+
+        return true;
+    }
+
+    /**
      * Moves every cable corner by an offset.
      * Bent cable paths keep their shape.
      */
