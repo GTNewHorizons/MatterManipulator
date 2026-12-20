@@ -216,6 +216,9 @@ public enum Messages {
     AddCableCorner(server(locationPacket((player, stack, manipulator, state, location) -> {
         ItemMatterManipulator.addCableCorner(state, location);
     }))),
+    RemoveLastCableCorner(server(simple((player, stack, manipulator, state) -> {
+        ItemMatterManipulator.removeLastCableCorner(state);
+    }))),
     MoveCablePath(server(locationPacket((player, stack, manipulator, state, offset) -> {
         if (state.config.coordA != null) state.config.coordA.offset(offset.x, offset.y, offset.z);
         if (state.config.coordB != null) state.config.coordB.offset(offset.x, offset.y, offset.z);
