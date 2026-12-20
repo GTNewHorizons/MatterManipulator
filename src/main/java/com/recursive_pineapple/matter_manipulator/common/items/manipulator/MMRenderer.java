@@ -209,26 +209,31 @@ public class MMRenderer {
         Location coordA = state.config.getCoordA(player.worldObj, lookingAt);
         Location coordB = state.config.getCoordB(player.worldObj, lookingAt);
         Location coordC = state.config.getCoordC(player.worldObj, lookingAt);
+        Location coordD = state.config.getCoordD(player.worldObj, lookingAt);
 
         if (state.config.placeMode == PlaceMode.CABLES) ItemMatterManipulator.moveCableCornersWithCoordA(state, coordA);
 
         state.config.coordA = coordA;
         state.config.coordB = coordB;
         state.config.coordC = coordC;
+        state.config.coordD = coordD;
 
         boolean isAValid = coordA != null && coordA.isInWorld(player.worldObj);
         boolean isBValid = coordB != null && coordB.isInWorld(player.worldObj);
         boolean isCValid = coordC != null && coordC.isInWorld(player.worldObj);
+        boolean isDValid = coordD != null && coordD.isInWorld(player.worldObj);
 
         boolean isValid = isAValid && isBValid;
 
         List<Vector3i> cablePoints = null;
 
         // For cylinders, coord B must be pinned to one of the axis planes and coord C must be on the normal of that plane
-        if (state.config.placeMode == PlaceMode.GEOMETRY && state.config.shape == Shape.CYLINDER) {
+        if (state.config.placeMode == PlaceMode.GEOMETRY && state.config.shape.requiresC()) {
             isValid &= isCValid;
 
-            if (isAValid && isBValid) {
+            if (state.config.shape.requiresD()) isValid &= isDValid;
+
+            if (isAValid && isBValid && state.config.shape.pinsCoords()) {
                 Objects.requireNonNull(coordA);
                 Objects.requireNonNull(coordB);
 
@@ -286,6 +291,11 @@ public class MMRenderer {
             drawRulers(coordC, false, event.partialTicks);
         }
 
+        if (isDValid && state.config.coordDOffset != null) {
+            GL11.glColor4f(0.15f, 0.6f, 0.75f, 0.75F);
+            drawRulers(coordD, false, event.partialTicks);
+        }
+
         if (isAValid && isBValid) {
             Objects.requireNonNull(coordA);
             Objects.requireNonNull(coordB);
@@ -309,6 +319,16 @@ public class MMRenderer {
                 vC = coordC.toVec();
 
                 aabb.union(vC);
+
+                if (state.config.shape == Shape.PLANE) {
+                    Vector3i cornerOppositeA = new Vector3i(vB).add(vC).sub(vA);
+                    aabb.union(cornerOppositeA);
+                }
+            }
+
+            if (state.config.placeMode == PlaceMode.GEOMETRY && state.config.shape.requiresD() && isDValid) {
+                Objects.requireNonNull(coordD);
+                aabb.union(coordD.toVec());
             }
 
             BoxRenderer.INSTANCE.start(event.partialTicks);

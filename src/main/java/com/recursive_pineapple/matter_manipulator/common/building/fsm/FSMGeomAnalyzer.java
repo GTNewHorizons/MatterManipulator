@@ -15,6 +15,7 @@ import com.recursive_pineapple.matter_manipulator.common.utils.scheduler.FSM;
 import com.recursive_pineapple.matter_manipulator.common.utils.voxels.CubeIterator;
 import com.recursive_pineapple.matter_manipulator.common.utils.voxels.CylinderIterator;
 import com.recursive_pineapple.matter_manipulator.common.utils.voxels.LineIterator;
+import com.recursive_pineapple.matter_manipulator.common.utils.voxels.ShapeIterator;
 import com.recursive_pineapple.matter_manipulator.common.utils.voxels.SphereIterator;
 
 import org.joml.Vector3i;
@@ -62,6 +63,7 @@ public class FSMGeomAnalyzer extends FSM<FSMGeomAnalyzer.State, FSMGeomAnalyzer>
     @FSM.Transition(from = State.NAMES.CHECK_VALIDITY, to = State.NAMES.FINISH)
     protected boolean invalidCoordinates() {
         if (!Location.areCompatible(state.config.coordA, state.config.coordB) || !state.config.coordA.isInWorld(world)) return true;
+        if (state.config.shape.requiresD() && !Location.areCompatible(state.config.coordA, state.config.coordD)) return true;
         return state.config.shape.requiresC() && (!Location.areCompatible(state.config.coordA, state.config.coordC) || !state.config.coordA.isInWorld(world));
     }
 
@@ -106,6 +108,7 @@ public class FSMGeomAnalyzer extends FSM<FSMGeomAnalyzer.State, FSMGeomAnalyzer>
                 state.config.coordB.toVec(),
                 state.config.coordC.toVec()
             );
+            case CONE, PYRAMID, TORUS, POLYGON_TUBE, PLANE, TRIANGLE, TETRAHEDRON -> ShapeIterator.create(state.config);
         };
 
         return true;
@@ -148,6 +151,8 @@ public class FSMGeomAnalyzer extends FSM<FSMGeomAnalyzer.State, FSMGeomAnalyzer>
             int buildOrder = order == 2 ? 0 : order == 1 ? 1 : 2;
 
             blocks.add(spec.instantiate(state.config.coordA.worldId, voxel.x, voxel.y, voxel.z).setOrders(renderOrder, buildOrder));
+        } else if (voxelIterator instanceof ShapeIterator shape) {
+            blocks.add(shape.getBlock(voxel, state.config, rng));
         }
 
         return true;

@@ -29,10 +29,10 @@ public class MMConfig {
     public PlaceMode placeMode = PlaceMode.GEOMETRY;
     public Shape shape = Shape.LINE;
 
-    public Location coordA, coordB, coordC;
+    public Location coordA, coordB, coordC, coordD;
     // these are used to determine which blocks are being moved
     // if any are non-null, then the corresponding block is being moved
-    public Vector3i coordAOffset, coordBOffset, coordCOffset;
+    public Vector3i coordAOffset, coordBOffset, coordCOffset, coordDOffset;
 
     public WeightedSpecList corners = new WeightedSpecList(BlockSpec.air());
     public WeightedSpecList edges = new WeightedSpecList(BlockSpec.air());
@@ -45,6 +45,10 @@ public class MMConfig {
     public byte cableColour = -1;
 
     public Vector3i cableHatchA, cableHatchB;
+
+    public int shapeSides = 6;
+    /** In quarter turns, 0 to 3 */
+    public int shapeRotation;
 
     /** These blocks are what gets removed when exchanging */
     public WeightedSpecList replaceWhitelist = new WeightedSpecList(BlockSpec.air());
@@ -91,6 +95,14 @@ public class MMConfig {
             return coordC;
         } else {
             return new Location(world, new Vector3i(lookingAt).add(coordCOffset));
+        }
+    }
+
+    public Location getCoordD(World world, Vector3i lookingAt) {
+        if (coordDOffset == null) {
+            return coordD;
+        } else {
+            return new Location(world, new Vector3i(lookingAt).add(coordDOffset));
         }
     }
 
@@ -274,9 +286,11 @@ public class MMConfig {
         result = prime * result + ((coordA == null) ? 0 : coordA.hashCode());
         result = prime * result + ((coordB == null) ? 0 : coordB.hashCode());
         result = prime * result + ((coordC == null) ? 0 : coordC.hashCode());
+        result = prime * result + ((coordD == null) ? 0 : coordD.hashCode());
         result = prime * result + ((coordAOffset == null) ? 0 : coordAOffset.hashCode());
         result = prime * result + ((coordBOffset == null) ? 0 : coordBOffset.hashCode());
         result = prime * result + ((coordCOffset == null) ? 0 : coordCOffset.hashCode());
+        result = prime * result + ((coordDOffset == null) ? 0 : coordDOffset.hashCode());
         result = prime * result + ((corners == null) ? 0 : corners.hashCode());
         result = prime * result + ((edges == null) ? 0 : edges.hashCode());
         result = prime * result + ((faces == null) ? 0 : faces.hashCode());
@@ -286,6 +300,8 @@ public class MMConfig {
         result = prime * result + Byte.hashCode(cableColour);
         result = prime * result + ((cableHatchA == null) ? 0 : cableHatchA.hashCode());
         result = prime * result + ((cableHatchB == null) ? 0 : cableHatchB.hashCode());
+        result = prime * result + shapeSides;
+        result = prime * result + shapeRotation;
         result = prime * result + ((replaceWhitelist == null) ? 0 : replaceWhitelist.hashCode());
         result = prime * result + ((replaceWith == null) ? 0 : replaceWith.hashCode());
         result = prime * result + ((transform == null) ? 0 : transform.hashCode());
@@ -319,6 +335,9 @@ public class MMConfig {
         if (coordC == null) {
             if (other.coordC != null) return false;
         } else if (!coordC.equals(other.coordC)) return false;
+        if (coordD == null) {
+            if (other.coordD != null) return false;
+        } else if (!coordD.equals(other.coordD)) return false;
         if (coordAOffset == null) {
             if (other.coordAOffset != null) return false;
         } else if (!coordAOffset.equals(other.coordAOffset)) return false;
@@ -328,6 +347,9 @@ public class MMConfig {
         if (coordCOffset == null) {
             if (other.coordCOffset != null) return false;
         } else if (!coordCOffset.equals(other.coordCOffset)) return false;
+        if (coordDOffset == null) {
+            if (other.coordDOffset != null) return false;
+        } else if (!coordDOffset.equals(other.coordDOffset)) return false;
         if (corners == null) {
             if (other.corners != null) return false;
         } else if (!corners.equals(other.corners)) return false;
@@ -353,6 +375,7 @@ public class MMConfig {
         if (cableHatchB == null) {
             if (other.cableHatchB != null) return false;
         } else if (!cableHatchB.equals(other.cableHatchB)) return false;
+        if (shapeSides != other.shapeSides || shapeRotation != other.shapeRotation) return false;
         if (replaceWhitelist == null) {
             if (other.replaceWhitelist != null) return false;
         } else if (!replaceWhitelist.equals(other.replaceWhitelist)) return false;
