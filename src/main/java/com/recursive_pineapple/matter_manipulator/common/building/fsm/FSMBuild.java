@@ -53,7 +53,6 @@ import com.recursive_pineapple.matter_manipulator.common.building.BlockSpec;
 import com.recursive_pineapple.matter_manipulator.common.building.ImmutableBlockSpec;
 import com.recursive_pineapple.matter_manipulator.common.building.InteropConstants;
 import com.recursive_pineapple.matter_manipulator.common.building.MMItemConsumer;
-import com.recursive_pineapple.matter_manipulator.common.building.MultipartAnalysisResult;
 import com.recursive_pineapple.matter_manipulator.common.building.PendingBlock;
 import com.recursive_pineapple.matter_manipulator.common.building.PortableItemStack;
 import com.recursive_pineapple.matter_manipulator.common.building.ProxiedWorld;
@@ -371,8 +370,8 @@ public class FSMBuild extends FSM<FSMBuild.State, FSMBuild> {
             return true;
         }
 
-        // wires and gates drop themselves without their support, which may be a multipart that's placed later
-        if (block.mp != null && !placeUnsupported && !((MultipartAnalysisResult) block.mp).hasSupport(world, x, y, z)) {
+        // wires, gates and vis relays drop themselves without their support, which may be placed later
+        if (!placeUnsupported && !block.hasSupport(world)) {
             pendingBlocks.addLast(block);
             shuffledWithoutProgress++;
             return true;
@@ -492,7 +491,7 @@ public class FSMBuild extends FSM<FSMBuild.State, FSMBuild> {
 
         shuffledWithoutProgress = 0;
         PendingBlock first = toPlace.getFirst();
-        if (first.mp == null) placeUnsupported = false;
+        if (!first.needsSupport()) placeUnsupported = false;
 
         perBlock = first.getStack();
 

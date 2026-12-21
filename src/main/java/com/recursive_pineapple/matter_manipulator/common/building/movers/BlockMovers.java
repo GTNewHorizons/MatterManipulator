@@ -13,6 +13,11 @@ public enum BlockMovers {
     GT(GTBlockMover.INSTANCE),
     @Optional(Names.APPLIED_ENERGISTICS2)
     Wireless(WirelessBlockMover.INSTANCE),
+    @Optional(Names.THAUMCRAFT)
+    VisNode(VisNodeBlockMover.INSTANCE),
+    @Optional(Names.THAUMCRAFT)
+    ArcaneFurnace(ArcaneFurnaceBlockMover.INSTANCE),
+    StructurePart(StructurePartBlockMover.INSTANCE),
     Standard(StandardBlockMover.INSTANCE);
 
     public final BlockMover<?> blockMover;
