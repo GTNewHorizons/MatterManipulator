@@ -172,8 +172,8 @@ public class PendingBuild extends AbstractBuildable implements IBuildable {
                 continue;
             }
 
-            // wires and gates drop themselves without their support, which may be a multipart that's placed later
-            if (next.mp != null && !placeUnsupported && !((MultipartAnalysisResult) next.mp).hasSupport(world, x, y, z)) {
+            // wires, gates and vis relays drop themselves without their support, which may be placed later
+            if (!placeUnsupported && !next.hasSupport(world)) {
                 pendingBlocks.addLast(pendingBlocks.removeFirst());
                 shuffledWithoutProgress++;
                 continue;
@@ -287,7 +287,7 @@ public class PendingBuild extends AbstractBuildable implements IBuildable {
 
         shuffledWithoutProgress = 0;
         PendingBlock first = toPlace.get(0);
-        if (first.mp == null) placeUnsupported = false;
+        if (!first.needsSupport()) placeUnsupported = false;
 
         ItemStack perBlock = first.getStack();
         long total = 0;
