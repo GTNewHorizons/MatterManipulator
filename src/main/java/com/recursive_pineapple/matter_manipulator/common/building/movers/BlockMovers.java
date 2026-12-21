@@ -15,6 +15,8 @@ public enum BlockMovers {
     Wireless(WirelessBlockMover.INSTANCE),
     @Optional(Names.THAUMCRAFT)
     VisNode(VisNodeBlockMover.INSTANCE),
+    @Optional(Names.THAUMCRAFT)
+    ArcaneFurnace(ArcaneFurnaceBlockMover.INSTANCE),
     StructurePart(StructurePartBlockMover.INSTANCE),
     Standard(StandardBlockMover.INSTANCE);
 
