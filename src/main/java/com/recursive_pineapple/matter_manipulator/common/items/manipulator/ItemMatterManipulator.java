@@ -900,6 +900,24 @@ public class ItemMatterManipulator extends Item implements ISpecialElectricItem,
     }
 
     /**
+     * Removes the last corner from the cable path.
+     *
+     * @return True if a corner was removed, false if no corner can be removed.
+     */
+    public static boolean removeLastCableCorner(MMState state) {
+        if (!canAddCableCorner(state)) return false;
+        if (state.config.cableCorners == null || state.config.cableCorners.isEmpty()) return false;
+
+        state.config.cableCorners.remove(state.config.cableCorners.size() - 1);
+
+        if (state.config.cableCorners.isEmpty()) {
+            state.config.cableCorners = null;
+        }
+
+        return true;
+    }
+
+    /**
      * Moves every cable corner by an offset.
      * Bent cable paths keep their shape.
      */
@@ -1164,6 +1182,7 @@ public class ItemMatterManipulator extends Item implements ISpecialElectricItem,
      * Entries are added when the player starts holding shift+right click.
      * Entries are removed once the player stops holding shift+right click.
      */
+    @Deprecated
     static final Map<EntityPlayer, IBuildable> PENDING_BUILDS = new MapMaker().weakKeys()
         .makeMap();
 
@@ -1180,6 +1199,7 @@ public class ItemMatterManipulator extends Item implements ISpecialElectricItem,
         return Integer.MAX_VALUE;
     }
 
+    @Deprecated
     private static void stopBuildable(EntityPlayer player) {
         if (!player.worldObj.isRemote) {
             IBuildable buildable = PENDING_BUILDS.remove(player);
@@ -1357,6 +1377,7 @@ public class ItemMatterManipulator extends Item implements ISpecialElectricItem,
         }
     }
 
+    @Deprecated
     private void onUsingTickDirect(ItemStack stack, EntityPlayer player, int count) {
         // Cleanup scheduler method's data
         if (!SCHEDULED_BUILDS.isEmpty() || !SCHEDULED_MOVES.isEmpty()) {

@@ -21,7 +21,12 @@ import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.tileentity.TileEntity;
+import net.minecraft.util.ChatComponentTranslation;
+import net.minecraft.util.ChatStyle;
 import net.minecraft.util.EnumChatFormatting;
+import net.minecraft.util.IChatComponent;
+import net.minecraft.util.ResourceLocation;
+import net.minecraft.util.StatCollector;
 import net.minecraft.world.World;
 
 import net.minecraftforge.common.util.ForgeDirection;
@@ -66,9 +71,12 @@ import appeng.api.storage.data.IAEFluidStack;
 import appeng.api.storage.data.IAEItemStack;
 
 import com.google.common.collect.ImmutableList;
+import com.google.common.collect.ImmutableMap;
+import com.gtnewhorizon.gtnhlib.chat.customcomponents.ChatComponentNumber;
 import com.gtnewhorizon.structurelib.alignment.constructable.ISurvivalConstructable;
 import com.gtnewhorizon.structurelib.structure.IStructureDefinition;
 import com.gtnewhorizon.structurelib.structure.ISurvivalBuildEnvironment;
+import com.recursive_pineapple.matter_manipulator.MMMod;
 import com.recursive_pineapple.matter_manipulator.common.building.IPseudoInventory;
 import com.recursive_pineapple.matter_manipulator.common.items.MMItemList;
 import com.recursive_pineapple.matter_manipulator.common.items.manipulator.ItemMatterManipulator;
@@ -85,6 +93,8 @@ import mcp.mobius.waila.api.IWailaConfigHandler;
 import mcp.mobius.waila.api.IWailaDataAccessor;
 import tectech.thing.metaTileEntity.hatch.MTEHatchEnergyMulti;
 
+@IMetaTileEntity.SkipGenerateName
+@IMetaTileEntity.SkipGenerateDescription
 public class MTEMMUplink extends MTEExtendedPowerMultiBlockBase<MTEMMUplink> implements ISurvivalConstructable, IUplinkMulti, IStructureProvider<MTEMMUplink> {
 
     private static final long BASE_PLASMA_EU_COST = 131_072;
@@ -99,8 +109,8 @@ public class MTEMMUplink extends MTEExtendedPowerMultiBlockBase<MTEMMUplink> imp
 
     private static CasingGTFrames TRINIUM_FRAMES, NAQ_ALLOY_FRAMES;
 
-    public MTEMMUplink(final int aID, final String aName, final String aNameRegional) {
-        super(aID, aName, aNameRegional);
+    public MTEMMUplink(final int aID, final String aName) {
+        super(aID, aName, null);
 
         TRINIUM_FRAMES = CasingGTFrames.forMaterial(Materials.Trinium);
         NAQ_ALLOY_FRAMES = CasingGTFrames.forMaterial(Materials.NaquadahAlloy);
@@ -215,27 +225,28 @@ public class MTEMMUplink extends MTEExtendedPowerMultiBlockBase<MTEMMUplink> imp
 
         String hatch = MMItemList.UplinkHatch.get(1).getDisplayName();
 
-        tt.addMachineType("Matter Manipulator Quantum Uplink")
-            .addInfo("Interdimensional and infinite range uplink for matter manipulators.")
-            .addInfo("Allows manipulators to convert plans into AE patterns.")
-            .addInfo("Connects directly to an ME system via a " + EnumChatFormatting.GOLD + hatch + EnumChatFormatting.GRAY + ".")
-            .addSeparator()
-            .addInfo("Consumes 1A ZPM while active.")
-            .addInfo("Must be fed with plasma via an input hatch.")
-            .addInfo("Transfers to/from the manipulator cost " + String.format("%,d", BASE_PLASMA_EU_COST) + " EU in plasma per item or per bucket.")
-            .addInfo("Insert a compatible manipulator in the controller slot while the machine is running to bind it to the uplink.")
+        String hatchLocation = StatCollector.translateToLocalFormatted(
+            "GT5U.MBTT.HatchInfo",
+            AdvancedIridiumPlatedMachineCasing.getLocalizedName()
+        );
+
+        tt.addMachineType(getLocalName())
+            .addMarkdown(
+                new ResourceLocation(MMMod.MODID, "quantum-uplink"),
+                ImmutableMap.of("hatch", hatch, "transfer_cost", String.format("%,d", BASE_PLASMA_EU_COST))
+            )
             .addSupportAny()
             .beginStructureBlock(9, 9, 9, true)
-            .addController("Front center, 5th layer")
-            .addCasing("0-121", "Advanced Iridium Plated Machine Casing", false)
-            .addCasing("24", "Matter Generation Coil", false)
-            .addCasing("20", "Trinium Frame Box", false)
-            .addCasing("4", "Naquadah Alloy Frame Box", false)
-            .addCasing("2", "Radiant Naquadah Alloy Casing", false)
-            .addMiscHatch("0-1", "Quantum Uplink ME Connector Hatch", "Any iridium casing", 1)
-            .addEnergyHatch("1+", "Any iridium casing", 1)
-            .addMaintenanceHatch("1+", "Any iridium casing", 1)
-            .addInputHatch("1+", "Any iridium casing", 1)
+            .addController(StatCollector.translateToLocal("gt.mbtt.structure.front_center_5th_layer"))
+            .addCasing("0-121", AdvancedIridiumPlatedMachineCasing.getLocalizedName(), false)
+            .addCasing("24", MatterGenerationCoil.getLocalizedName(), false)
+            .addCasing("20", TRINIUM_FRAMES.getLocalizedName(), false)
+            .addCasing("4", NAQ_ALLOY_FRAMES.getLocalizedName(), false)
+            .addCasing("2", RadiantNaquadahAlloyCasing.getLocalizedName(), false)
+            .addMiscHatch("0-1", hatch, hatchLocation, 1)
+            .addEnergyHatch("1+", hatchLocation, 1)
+            .addMaintenanceHatch("1+", hatchLocation, 1)
+            .addInputHatch("1+", hatchLocation, 1)
             .toolTipFinisher();
         return tt;
     }
@@ -430,19 +441,16 @@ public class MTEMMUplink extends MTEExtendedPowerMultiBlockBase<MTEMMUplink> imp
     }
 
     @Override
-    public String[] getInfoData() {
-        List<String> info = new ArrayList<>(Arrays.asList(super.getInfoData()));
+    public void getInfoData(List<IChatComponent> info) {
+        super.getInfoData(info);
 
         info.add(
-            String.format(
-                "Stored Plasma: %s%,d%s EU",
-                EnumChatFormatting.YELLOW,
-                pendingPlasmaEU,
-                EnumChatFormatting.WHITE
+            new ChatComponentTranslation(
+                "mm.scanner.uplink.stored_plasma",
+                new ChatComponentNumber(pendingPlasmaEU)
+                    .setChatStyle(new ChatStyle().setColor(EnumChatFormatting.YELLOW))
             )
         );
-
-        return info.toArray(new String[0]);
     }
 
     @Override
