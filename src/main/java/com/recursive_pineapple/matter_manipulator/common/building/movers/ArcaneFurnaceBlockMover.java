@@ -3,8 +3,6 @@ package com.recursive_pineapple.matter_manipulator.common.building.movers;
 import net.minecraft.item.ItemStack;
 import net.minecraft.world.World;
 
-import com.recursive_pineapple.matter_manipulator.common.building.PendingMove;
-
 import thaumcraft.common.config.ConfigBlocks;
 import thaumcraft.common.tiles.TileArcaneFurnace;
 
@@ -18,28 +16,28 @@ public class ArcaneFurnaceBlockMover extends StructurePartBlockMover {
     }
 
     @Override
-    public StandardBlock remove(PendingMove pendingMove, World world, int x, int y, int z) {
+    public StandardBlock snapshot(MoveApplyContext ctx, World world, int x, int y, int z) {
         for (int dx = -1; dx <= 1; dx++) {
             for (int dy = -1; dy <= 1; dy++) {
                 for (int dz = -1; dz <= 1; dz++) {
                     if (world.getTileEntity(x + dx, y + dy, z + dz) instanceof TileArcaneFurnace core) {
-                        emptyCore(pendingMove, core);
+                        emptyCore(ctx, core);
                     }
                 }
             }
         }
 
-        return super.remove(pendingMove, world, x, y, z);
+        return super.snapshot(ctx, world, x, y, z);
     }
 
-    private static void emptyCore(PendingMove pendingMove, TileArcaneFurnace core) {
+    private static void emptyCore(MoveApplyContext ctx, TileArcaneFurnace core) {
         for (int slot = 0; slot < core.getSizeInventory(); slot++) {
             ItemStack stack = core.getStackInSlot(slot);
 
             if (stack == null) continue;
 
             core.setInventorySlotContents(slot, null);
-            pendingMove.givePlayerItems(stack);
+            ctx.givePlayerItems(stack);
         }
     }
 }

@@ -4,7 +4,6 @@ import net.minecraft.world.World;
 
 import com.gtnewhorizon.gtnhlib.util.data.ImmutableBlockMeta;
 import com.recursive_pineapple.matter_manipulator.common.building.InteropConstants;
-import com.recursive_pineapple.matter_manipulator.common.building.PendingMove;
 
 /**
  * Moving a formed structure like infernal furnace as is leaves it in a corrupted state
@@ -21,10 +20,8 @@ public class StructurePartBlockMover extends StandardBlockMover {
     }
 
     @Override
-    public StandardBlock remove(PendingMove pendingMove, World world, int x, int y, int z) {
+    public StandardBlock snapshot(MoveApplyContext ctx, World world, int x, int y, int z) {
         ImmutableBlockMeta part = InteropConstants.getPart(world.getBlock(x, y, z), world.getBlockMetadata(x, y, z));
-
-        super.remove(pendingMove, world, x, y, z);
 
         return new StandardBlock(part.getBlock(), part.getBlockMeta(), null);
     }

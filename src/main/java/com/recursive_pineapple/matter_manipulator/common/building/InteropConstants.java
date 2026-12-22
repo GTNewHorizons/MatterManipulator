@@ -192,6 +192,8 @@ public class InteropConstants {
     );
 
     private static final ModBlock MIRROR = new ModBlock(Mods.Thaumcraft, "blockMirror", meta -> true);
+    private static final ModBlock THAUMATORIUM_BOTTOM = new ModBlock(Mods.Thaumcraft, "blockMetalDevice", meta -> meta == 10);
+    private static final ModBlock CRUCIBLE = new ModBlock(Mods.Thaumcraft, "blockMetalDevice", meta -> meta == 0);
 
     /**
      * @return the block a formed structure part is copied as, air if it drops nothing, null if it isn't one
@@ -243,6 +245,16 @@ public class InteropConstants {
         ForgeDirection side = getSupportSide(spec);
 
         return side == ForgeDirection.UNKNOWN || !world.isAirBlock(x + side.offsetX, y + side.offsetY, z + side.offsetZ);
+    }
+
+    /**
+     * Checks both {@link ATTACHED_BLOCKS} support and Thaumatorium crucible support so blocks whose
+     * {@code onNeighborBlockChange} drops inventory or rewrites the block in-place can be snapshotted first.
+     */
+    public static boolean hasMoveSupport(World world, Block block, int meta, ImmutableBlockSpec spec, int x, int y, int z) {
+        if (THAUMATORIUM_BOTTOM.matches(block, meta)) { return CRUCIBLE.matches(world.getBlock(x, y - 1, z), world.getBlockMetadata(x, y - 1, z)); }
+
+        return hasSupport(world, spec, x, y, z);
     }
 
     private static ForgeDirection getSupportSide(ImmutableBlockSpec spec) {

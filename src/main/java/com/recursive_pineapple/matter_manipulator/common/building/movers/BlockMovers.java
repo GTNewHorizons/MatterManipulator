@@ -16,6 +16,14 @@ public enum BlockMovers {
     @Optional(Names.GREG_TECH_NH)
     GT(GTBlockMover.INSTANCE),
 
+    @Optional(Names.THAUMCRAFT)
+    VisNode(VisNodeBlockMover.INSTANCE),
+
+    @Optional(Names.THAUMCRAFT)
+    ArcaneFurnace(ArcaneFurnaceBlockMover.INSTANCE),
+
+    StructurePart(StructurePartBlockMover.INSTANCE),
+
     Piston(PistonBlockMover.INSTANCE),
     Standard(StandardBlockMover.INSTANCE);
 

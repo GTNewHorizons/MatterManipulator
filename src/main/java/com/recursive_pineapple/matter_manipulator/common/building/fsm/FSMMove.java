@@ -59,6 +59,7 @@ import com.recursive_pineapple.matter_manipulator.asm.Optional;
 import com.recursive_pineapple.matter_manipulator.common.building.AbstractBuildable;
 import com.recursive_pineapple.matter_manipulator.common.building.BlockSpec;
 import com.recursive_pineapple.matter_manipulator.common.building.CopyableProperty;
+import com.recursive_pineapple.matter_manipulator.common.building.InteropConstants;
 import com.recursive_pineapple.matter_manipulator.common.building.MultipartAnalysisResult;
 import com.recursive_pineapple.matter_manipulator.common.building.PendingBlock;
 import com.recursive_pineapple.matter_manipulator.common.building.ProxiedWorld;
@@ -478,7 +479,8 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
             return true;
         }
 
-        if (s.getWorld().getBlock(s.x, s.y, s.z).getBlockHardness(s.getWorld(), s.x, s.y, s.z) < 0) {
+        Block sourceBlock = move.snapshotted() ? move.block : s.getWorld().getBlock(s.x, s.y, s.z);
+        if (sourceBlock.getBlockHardness(s.getWorld(), s.x, s.y, s.z) < 0) {
             sendErrorToPlayer(
                 player,
                 "mm.info.error.could_not_move_invulnerable_block.new",
@@ -597,10 +599,11 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
         proxiedWorld.airY = d.y;
         proxiedWorld.airZ = d.z;
 
+        Block sourceBlock = move.snapshotted() ? move.block : s.getWorld().getBlock(s.x, s.y, s.z);
         int sourceMeta = move.snapshotted() ? move.metadata : s.getWorld().getBlockMetadata(s.x, s.y, s.z);
 
         // if we can't move the source block then skip it for now
-        if (!canStayAt(proxiedWorld, d.x, d.y, d.z, source.getBlock(), sourceMeta, source) || !hasMultipartSupport(proxiedWorld, s, d, move)) {
+        if (!canStayAt(proxiedWorld, d.x, d.y, d.z, sourceBlock, sourceMeta, source) || !hasMultipartSupport(proxiedWorld, s, d, move)) {
             toMove.addLast(move);
             shuffledMoveWithoutProgress++;
             return true;
@@ -633,9 +636,8 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
             }
         }
 
-
         // try to move the source block into the (now empty) target block
-        boolean moved = moveBlock(move, source, sourceMeta);
+        boolean moved = moveBlock(move, sourceBlock, sourceMeta);
 
         if (!moved) {
             sendErrorToPlayer(
@@ -734,12 +736,12 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
         return finished;
     }
 
-    protected boolean moveBlock(Move move, BlockSpec sourceSpec, int sourceMeta) {
+    protected boolean moveBlock(Move move, Block sourceBlock, int sourceMeta) {
         Location s = move.src;
         Location d = move.dest;
 
         if (Mods.BloodMagic.isModLoaded()) {
-            if (!allowTelepose(s.getWorld(), d.getWorld(), s, sourceSpec.getBlock(), sourceMeta, d, Blocks.air, 0)) return false;
+            if (!allowTelepose(s.getWorld(), d.getWorld(), s, sourceBlock, sourceMeta, d, Blocks.air, 0)) return false;
         }
 
         if (!move.snapshotted()) {
@@ -836,7 +838,7 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
             if (!block.canPlaceBlockOnSide(world, x, y, z, side.ordinal())) return false;
         }
 
-        return block.canPlaceBlockAt(world, x, y, z);
+        return block.canPlaceBlockAt(world, x, y, z) && InteropConstants.hasMoveSupport(world, block, meta, spec, x, y, z);
     }
 
     /** Wires and gates drop themselves on the next block update when the block they sit on is missing. */
@@ -864,7 +866,8 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
         int y = move.src.y;
         int z = move.src.z;
 
-        Block block = move.snapshotted() ? move.pending.getBlock() : world.getBlock(x, y, z);
+        Block block = move.snapshotted() ? move.block : world.getBlock(x, y, z);
+        int meta = move.snapshotted() ? move.metadata : world.getBlockMetadata(x, y, z);
 
         if (Mods.ForgeMultipart.isModLoaded()) {
             // only wires, gates and such are attached, microblocks are what they sit on
@@ -875,6 +878,8 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
                 if (MultipartAnalysisResult.isMultipart(te)) return MultipartAnalysisResult.hasAttachedParts(te);
             }
         }
+
+        if (InteropConstants.isAttachedBlock(block, meta)) return true;
 
         Material material = block.getMaterial();
 
@@ -893,7 +898,7 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
         int y = move.src.y;
         int z = move.src.z;
 
-        Block block = move.snapshotted() ? move.spec.getBlock() : world.getBlock(x, y, z);
+        Block block = move.snapshotted() ? move.block : world.getBlock(x, y, z);
         int meta = move.snapshotted() ? move.metadata : world.getBlockMetadata(x, y, z);
 
         int[] offset;
@@ -910,7 +915,13 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
                 sign * toHead[0], 0, sign * toHead[1]
             };
         } else {
-            return null;
+            ForgeDirection half = InteropConstants.getOtherHalf(block, meta);
+
+            if (half == ForgeDirection.UNKNOWN) return null;
+
+            offset = new int[] {
+                half.offsetX, half.offsetY, half.offsetZ
+            };
         }
 
         Block otherHalfBlock;
@@ -921,7 +932,7 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
         if (otherHalfMove == null) return null; // don't bother
 
         if (otherHalfMove.snapshotted()) {
-            otherHalfBlock = otherHalfMove.spec.getBlock();
+            otherHalfBlock = otherHalfMove.block;
         } else {
             otherHalfBlock = world.getBlock(x + offset[0], y + offset[1], z + offset[2]);
         }
@@ -976,6 +987,7 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
 
         public BlockMover<Object> mover;
         public Object state;
+        public Block block;
         public BlockSpec spec;
         public PendingBlock pending;
         public int metadata;
@@ -994,6 +1006,7 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
         public void snapshot(MoveApplyContext ctx) {
             if (mover != null && state != null && pending != null) return;
 
+            block = src.getWorld().getBlock(src.x, src.y, src.z);
             metadata = src.getWorld().getBlockMetadata(src.x, src.y, src.z);
             mover = (BlockMover<Object>) BlockMovers.getBlockMover(src.getWorld(), src.x, src.y, src.z);
             state = mover.snapshot(ctx, src.getWorld(), src.x, src.y, src.z);
@@ -1155,7 +1168,7 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
         protected final LongList deferredChestNotifications = new LongArrayList();
         protected BlockSpec pooledSpec = new BlockSpec();
         protected AbstractBuildable worldBuildable = new AbstractBuildable(player, state, tier);
-        protected FSMMoveApplyContext worldMoveContext = new FSMMoveApplyContext(FSMMove.this, movesTable, worldBuildable, null);
+        protected FSMMoveApplyContext worldMoveContext = new FSMMoveApplyContext(FSMMove.this, movesTable, FSMMove.this.buildable, null);
 
         public InterceptedWorld(World world) {
             super(new ISaveHandler() {
@@ -1314,7 +1327,7 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
 
                 Move otherHalfDestMove = destMove != null ? getOtherHalf(destMove) : null;
 
-                if (otherHalfDestMove != null && otherHalfDestMove.snapshotted() && otherHalfDestMove.spec.getBlock() == block) {
+                if (otherHalfDestMove != null && otherHalfDestMove.snapshotted() && otherHalfDestMove.block == block) {
                     toMove.addFirst(otherHalfDestMove);
                     toMoveAmount++;
                     processMoveBlock();
@@ -1339,9 +1352,16 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
             long packedCoord = CoordinatePacker.pack(x, y, z);
             Move move = world == state.config.coordA.getWorld() ? movesTable.get(packedCoord) : null;
 
-            boolean hasMultipartSupport = move == null || move.snapshotted() || hasMultipartSupport(this, move.src, move.src, move);
+            boolean hasSupport = move == null || move.snapshotted() || hasMultipartSupport(this, move.src, move.src, move);
 
-            if (!hasMultipartSupport) {
+            if (hasSupport && move != null && !move.snapshotted()) {
+                Block existingBlock = world.getBlock(x, y, z);
+                int existingMeta = world.getBlockMetadata(x, y, z);
+                BlockSpec.fromBlock(pooledSpec, world, x, y, z, existingBlock, existingMeta);
+                hasSupport = InteropConstants.hasMoveSupport(this, existingBlock, existingMeta, pooledSpec, x, y, z);
+            }
+
+            if (!hasSupport) {
                 // check if the player is actually permitted to do the move
                 if (
                     !buildable.isEditable(move.src.getWorld(), move.src.x, move.src.y, move.src.z, false) ||
@@ -1362,12 +1382,12 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
                     tryRefundMove(move);
                     movesTable.remove(move.pack);
                     movesDestTable.remove(move.destPack);
-                    hasMultipartSupport = true;
+                    hasSupport = true;
                 }
             }
 
-            // if this fmp block is missing support, snapshot it then remove it to avoid external disturbance
-            if (!hasMultipartSupport) {
+            // if this block is missing support, snapshot it then remove it to avoid external disturbance
+            if (!hasSupport) {
                 this.setBlockToAir(x, y, z);
             } else {
                 BlockCaptureDrops.captureDrops(world);
@@ -1563,7 +1583,7 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
             long packedCoord = CoordinatePacker.pack(x, y, z);
             Move move = world == state.config.coordA.getWorld() ? movesTable.get(packedCoord) : null;
 
-            if (move != null && !move.snapshotted() && blockIn.getMaterial() == Material.piston && eventId == 0) return;
+            if (move != null && !move.snapshotted() && blockIn.getMaterial() == Material.piston && (eventId == 0 || eventId == 1)) return;
 
             world.addBlockEvent(x, y, z, blockIn, eventId, eventParameter);
         }

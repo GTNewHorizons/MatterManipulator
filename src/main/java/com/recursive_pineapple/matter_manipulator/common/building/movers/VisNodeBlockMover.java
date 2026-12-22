@@ -2,8 +2,6 @@ package com.recursive_pineapple.matter_manipulator.common.building.movers;
 
 import net.minecraft.world.World;
 
-import com.recursive_pineapple.matter_manipulator.common.building.PendingMove;
-
 import thaumcraft.api.visnet.TileVisNode;
 
 /**
@@ -19,15 +17,15 @@ public class VisNodeBlockMover extends StandardBlockMover {
     }
 
     @Override
-    public StandardBlock remove(PendingMove pendingMove, World world, int x, int y, int z) {
+    public StandardBlock snapshot(MoveApplyContext ctx, World world, int x, int y, int z) {
         if (world.getTileEntity(x, y, z) instanceof TileVisNode node) node.removeThisNode();
 
-        return super.remove(pendingMove, world, x, y, z);
+        return super.snapshot(ctx, world, x, y, z);
     }
 
     @Override
-    public void place(PendingMove pendingMove, World world, int x, int y, int z, StandardBlock standardBlock) {
-        super.place(pendingMove, world, x, y, z, standardBlock);
+    public void place(MoveApplyContext ctx, World world, int x, int y, int z, StandardBlock standardBlock) {
+        super.place(ctx, world, x, y, z, standardBlock);
 
         if (!(world.getTileEntity(x, y, z) instanceof TileVisNode node)) return;
 
