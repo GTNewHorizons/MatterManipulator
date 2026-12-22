@@ -41,6 +41,11 @@ public enum Mixin implements IMixins {
             .addClientMixins("MixinGuiContainer_PickBlock")
             .setPhase(Phase.EARLY)
     ),
+    ChestNeighborNotification(
+        new MixinBuilder("Defer chest neighbor notifications to neighbors")
+            .addCommonMixins("MixinBlockChest")
+            .setPhase(Phase.EARLY)
+    ),
     //
     ;
 

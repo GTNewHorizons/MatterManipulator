@@ -8,6 +8,9 @@ import java.util.function.IntPredicate;
 import javax.annotation.Nullable;
 
 import net.minecraft.block.Block;
+import net.minecraft.block.BlockBed;
+import net.minecraft.block.BlockDoor;
+import net.minecraft.block.BlockDoublePlant;
 import net.minecraft.block.material.MaterialLiquid;
 import net.minecraft.block.material.MaterialTransparent;
 import net.minecraft.init.Blocks;
@@ -189,6 +192,8 @@ public class InteropConstants {
     );
 
     private static final ModBlock MIRROR = new ModBlock(Mods.Thaumcraft, "blockMirror", meta -> true);
+    private static final ModBlock THAUMATORIUM_BOTTOM = new ModBlock(Mods.Thaumcraft, "blockMetalDevice", meta -> meta == 10);
+    private static final ModBlock CRUCIBLE = new ModBlock(Mods.Thaumcraft, "blockMetalDevice", meta -> meta == 0);
 
     /**
      * @return the block a formed structure part is copied as, air if it drops nothing, null if it isn't one
@@ -242,6 +247,16 @@ public class InteropConstants {
         return side == ForgeDirection.UNKNOWN || !world.isAirBlock(x + side.offsetX, y + side.offsetY, z + side.offsetZ);
     }
 
+    /**
+     * Checks both {@link ATTACHED_BLOCKS} support and Thaumatorium crucible support so blocks whose
+     * {@code onNeighborBlockChange} drops inventory or rewrites the block in-place can be snapshotted first.
+     */
+    public static boolean hasMoveSupport(World world, Block block, int meta, ImmutableBlockSpec spec, int x, int y, int z) {
+        if (THAUMATORIUM_BOTTOM.matches(block, meta)) { return CRUCIBLE.matches(world.getBlock(x, y - 1, z), world.getBlockMetadata(x, y - 1, z)); }
+
+        return hasSupport(world, spec, x, y, z);
+    }
+
     private static ForgeDirection getSupportSide(ImmutableBlockSpec spec) {
         AttachedBlock attached = find(ATTACHED_BLOCKS, spec.getBlock(), spec.getBlockMeta());
 
@@ -274,6 +289,11 @@ public class InteropConstants {
 
         if (FMP_BLOCK.matches(block, metadata)) return true;
         if (AE_BLOCK_CABLE.matches(block, metadata)) return true;
+
+        // Vanilla multi-block
+        if (block instanceof BlockDoor && (metadata & 8) != 0) return true;
+        if (block instanceof BlockDoublePlant && (metadata & 8) != 0) return true;
+        if (block instanceof BlockBed && BlockBed.isBlockHeadOfBed(metadata)) return true;
 
         return false;
     }
