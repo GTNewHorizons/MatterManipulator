@@ -28,11 +28,11 @@ import net.minecraft.block.BlockFenceGate;
 import net.minecraft.block.BlockFurnace;
 import net.minecraft.block.BlockHopper;
 import net.minecraft.block.BlockLadder;
-import net.minecraft.block.BlockLog;
 import net.minecraft.block.BlockPistonBase;
 import net.minecraft.block.BlockPistonExtension;
 import net.minecraft.block.BlockPumpkin;
 import net.minecraft.block.BlockRedstoneLight;
+import net.minecraft.block.BlockRotatedPillar;
 import net.minecraft.block.BlockSlab;
 import net.minecraft.block.BlockStairs;
 import net.minecraft.block.BlockTorch;
@@ -73,6 +73,12 @@ import com.recursive_pineapple.matter_manipulator.asm.Optional;
 import com.recursive_pineapple.matter_manipulator.common.building.InteropConstants;
 import com.recursive_pineapple.matter_manipulator.common.compat.BooleanProperty.FlagBooleanProperty;
 import com.recursive_pineapple.matter_manipulator.common.compat.DirectionBlockProperty.AbstractDirectionBlockProperty;
+import com.recursive_pineapple.matter_manipulator.common.compat.thaumcraft.BannerDesignProperty;
+import com.recursive_pineapple.matter_manipulator.common.compat.thaumcraft.BannerFacingProperty;
+import com.recursive_pineapple.matter_manipulator.common.compat.thaumcraft.BannerRotationProperty;
+import com.recursive_pineapple.matter_manipulator.common.compat.thaumcraft.TableFacingProperty;
+import com.recursive_pineapple.matter_manipulator.common.compat.thaumcraft.ThaumcraftFacingProperty;
+import com.recursive_pineapple.matter_manipulator.common.compat.thaumcraft.VisRelayColorProperty;
 import com.recursive_pineapple.matter_manipulator.common.utils.MMUtils;
 import com.recursive_pineapple.matter_manipulator.common.utils.Mods;
 import com.recursive_pineapple.matter_manipulator.common.utils.Mods.Names;
@@ -99,6 +105,10 @@ import li.cil.oc.common.item.data.TransposerData;
 import li.cil.oc.common.tileentity.Transposer;
 import li.cil.oc.common.tileentity.traits.Rotatable;
 import lombok.SneakyThrows;
+import thaumcraft.common.config.ConfigBlocks;
+import thaumcraft.common.tiles.TileBanner;
+import thaumcraft.common.tiles.TileTable;
+import thaumcraft.common.tiles.TileVisRelay;
 import thaumic.tinkerer.common.block.tile.tablet.TileAnimationTablet;
 
 public class BlockPropertyRegistry {
@@ -284,14 +294,16 @@ public class BlockPropertyRegistry {
         if (Mods.EnderStorage.isModLoaded()) initEnderStorage();
         if (Mods.ExtraUtilities.isModLoaded()) initEXU();
         if (Mods.OpenComputers.isModLoaded()) initOpenComputers();
+        if (Mods.Thaumcraft.isModLoaded()) initThaumcraft();
         if (Mods.ThaumicTinkerer.isModLoaded()) initThaumicTinkerer();
     }
 
     // #region Vanilla
 
     private static void initVanilla() {
+        // logs and modded pillars(e.g BlockMagicalLog)
         registerBlockInterfaceProperty(
-            BlockLog.class,
+            BlockRotatedPillar.class,
             DirectionBlockProperty.facing(
                 0b1100,
                 dir -> switch (dir) {
@@ -1369,6 +1381,30 @@ public class BlockPropertyRegistry {
                     }
                 }
             }
+        );
+    }
+
+    // #endregion
+
+    // #region Thaumcraft
+
+    @Optional(Names.THAUMCRAFT)
+    private static void initThaumcraft() {
+        for (ThaumcraftFacingProperty<?> facing : ThaumcraftFacingProperty.all()) {
+            registerTileEntityInterfaceProperty(facing.tileClass, facing);
+        }
+
+        registerTileEntityInterfaceProperty(TileVisRelay.class, new VisRelayColorProperty());
+        registerTileEntityInterfaceProperty(TileTable.class, new TableFacingProperty());
+        registerTileEntityInterfaceProperty(TileBanner.class, new BannerFacingProperty());
+        registerTileEntityInterfaceProperty(TileBanner.class, new BannerRotationProperty());
+        registerIntrinsicProperty(ConfigBlocks.blockWoodenDevice, new BannerDesignProperty());
+        registerProperty(ConfigBlocks.blockChestHungry, DirectionBlockProperty.facing());
+
+        // side, +6 for the ess mirror
+        registerProperty(
+            ConfigBlocks.blockMirror,
+            DirectionBlockProperty.facing((dir, meta) -> dir.ordinal() + (meta >= 6 ? 6 : 0), meta -> ForgeDirection.VALID_DIRECTIONS[meta % 6])
         );
     }
 
