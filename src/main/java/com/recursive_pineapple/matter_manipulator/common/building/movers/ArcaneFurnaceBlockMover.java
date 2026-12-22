@@ -67,8 +67,18 @@ public class ArcaneFurnaceBlockMover extends StructurePartBlockMover {
         for (int dx = -1; dx <= 1; dx++) {
             for (int dy = -1; dy <= 1; dy++) {
                 for (int dz = -1; dz <= 1; dz++) {
-                    if (world.getTileEntity(x + dx, y + dy, z + dz) instanceof TileArcaneFurnace core) {
+                    int cx = x + dx;
+                    int cy = y + dy;
+                    int cz = z + dz;
+                    if (world.getTileEntity(cx, cy, cz) instanceof TileArcaneFurnace core) {
                         emptyCore(ctx, core);
+                        if (ctx.isInSourceRegion(cx, cy, cz)) {
+                            // Clear with temp meta 1 to skip Blaze spawn and restoreBlocks().
+                            world.removeTileEntity(cx, cy, cz);
+                            world.setBlockMetadataWithNotify(cx, cy, cz, 1, 2);
+                            world.setBlock(cx, cy, cz, Blocks.air, 1, 2);
+                            world.setBlockMetadataWithNotify(cx, cy, cz, 0, 2);
+                        }
                     }
                 }
             }

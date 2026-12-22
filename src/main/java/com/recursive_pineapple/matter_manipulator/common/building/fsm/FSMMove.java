@@ -1960,6 +1960,24 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
         @Override
         public void setTileEntity(int x, int y, int z, TileEntity tileEntityIn) {
             world.setTileEntity(x, y, z, tileEntityIn);
+
+            if (state.config.transform != null && world == state.config.coordC.getWorld()) {
+                long packedCoord = CoordinatePacker.pack(x, y, z);
+                if (movesDestTable.containsKey(packedCoord)) {
+                    Move destMove = movesTable.get(movesDestTable.get(packedCoord));
+                    if (destMove != null && destMove.snapshotted() && destMove.pending != null) {
+                        Move prevContextMove = moveContext.move;
+                        boolean prevContextFromSrc = moveContext.fromSrc;
+
+                        moveContext.move = destMove;
+                        moveContext.fromSrc = false;
+                        destMove.pending.applyProperties(moveContext, this);
+
+                        moveContext.move = prevContextMove;
+                        moveContext.fromSrc = prevContextFromSrc;
+                    }
+                }
+            }
         }
 
         @Override

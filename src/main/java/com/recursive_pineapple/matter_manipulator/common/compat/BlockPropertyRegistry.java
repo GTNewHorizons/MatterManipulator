@@ -1401,7 +1401,7 @@ public class BlockPropertyRegistry {
         }
 
         registerTileEntityInterfaceProperty(TileVisRelay.class, new VisRelayColorProperty());
-        registerTileEntityInterfaceProperty(TileTable.class, new TableFacingProperty());
+        registerProperty(ConfigBlocks.blockTable, new TableFacingProperty());
         registerTileEntityInterfaceProperty(TileBanner.class, new BannerFacingProperty());
         registerTileEntityInterfaceProperty(TileBanner.class, new BannerRotationProperty());
         registerIntrinsicProperty(ConfigBlocks.blockWoodenDevice, new BannerDesignProperty());
