@@ -357,12 +357,11 @@ public class PendingBlock extends Location {
     }
 
     public boolean apply(IBlockApplyContext context, World world) {
-        class RefCell {
+        return apply(context, world, false);
+    }
 
-            public boolean didSomething = false;
-        }
-
-        RefCell ref = new RefCell();
+    public boolean applyProperties(IBlockApplyContext context, World world) {
+        boolean didSomething = false;
 
         Map<String, BlockProperty<?>> properties = new Object2ObjectOpenHashMap<>();
         BlockPropertyRegistry.getProperties(world, x, y, z, properties);
@@ -379,7 +378,7 @@ public class PendingBlock extends Location {
             String existing = prop.getValueAsString(world, x, y, z);
 
             if (!existing.equals(value)) {
-                ref.didSomething = true;
+                didSomething = true;
 
                 try {
                     prop.setValueFromText(world, x, y, z, value);
@@ -394,6 +393,12 @@ public class PendingBlock extends Location {
                 }
             }
         }
+
+        return didSomething;
+    }
+
+    public boolean apply(IBlockApplyContext context, World world, boolean deferNotification) {
+        boolean didSomething = applyProperties(context, world);
 
         BlockCaptureDrops.captureDrops(world);
 
@@ -415,15 +420,17 @@ public class PendingBlock extends Location {
         } finally {
             context.givePlayerItems(BlockCaptureDrops.stopCapturingDrops(world).toArray(new ItemStack[0]));
 
-            Block block = world.getBlock(x, y, z);
-            world.notifyBlockOfNeighborChange(x, y, z, block);
+            if (!deferNotification) {
+                Block block = world.getBlock(x, y, z);
+                world.notifyBlockOfNeighborChange(x, y, z, block);
 
-            if (Mods.AppliedEnergistics2.isModLoaded()) {
-                notifyAE2Neighbors(world, x, y, z);
+                if (Mods.AppliedEnergistics2.isModLoaded()) {
+                    notifyAE2Neighbors(world, x, y, z);
+                }
             }
         }
 
-        return success ? ref.didSomething : false;
+        return success ? didSomething : false;
     }
 
     @Optional(Names.APPLIED_ENERGISTICS2)

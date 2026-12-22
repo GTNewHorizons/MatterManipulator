@@ -1,22 +1,42 @@
 package com.recursive_pineapple.matter_manipulator.common.building.movers;
 
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Iterator;
+import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
 
+import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.tileentity.TileEntity;
+import net.minecraft.util.ChatComponentTranslation;
 import net.minecraft.world.World;
 
+import net.minecraftforge.common.util.ForgeDirection;
+
 import appeng.api.networking.IGridHost;
+import appeng.api.parts.IFacadeContainer;
+import appeng.api.parts.IFacadePart;
+import appeng.api.parts.IPart;
 import appeng.api.parts.IPartHost;
+import appeng.api.parts.PartItemStack;
 import appeng.api.util.DimensionalCoord;
+import appeng.items.parts.ItemFacade;
 import appeng.me.cluster.implementations.CraftingCPUCluster;
 import appeng.tile.AEBaseTile;
 import appeng.tile.crafting.TileCraftingTile;
 import appeng.tile.networking.TileWirelessBase;
 
+import com.glodblock.github.common.item.ItemFluidPacket;
+import com.gtnewhorizon.gtnhlib.chat.customcomponents.ChatComponentItemName;
 import com.gtnewhorizon.gtnhlib.util.CoordinatePacker;
+import com.recursive_pineapple.matter_manipulator.asm.Optional;
+import com.recursive_pineapple.matter_manipulator.common.building.PortableItemStack;
+import com.recursive_pineapple.matter_manipulator.common.items.manipulator.Transform;
+import com.recursive_pineapple.matter_manipulator.common.utils.BigFluidStack;
+import com.recursive_pineapple.matter_manipulator.common.utils.MMUtils;
+import com.recursive_pineapple.matter_manipulator.common.utils.Mods;
 
 import it.unimi.dsi.fastutil.longs.Long2LongMap;
 import it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap;
@@ -94,6 +114,10 @@ public class AEBlockMover extends StandardBlockMover {
 
         if (!(world.getTileEntity(x, y, z) instanceof AEBaseTile tile)) return;
 
+        if (ctx.getConfig().transform != null) {
+            transform(ctx, ctx.getConfig().transform, tile);
+        }
+
         long newPos = CoordinatePacker.pack(x, y, z);
 
         if (tile instanceof TileCraftingTile newCore) {
@@ -119,6 +143,137 @@ public class AEBlockMover extends StandardBlockMover {
         if (tile instanceof IPartHost partHost) {
             partHost.partChanged();
         }
+    }
+
+    /** Adopted from {@link com.recursive_pineapple.matter_manipulator.common.building.AEAnalysisResult} */
+    protected void transform(MoveApplyContext ctx, Transform transform, AEBaseTile tile) {
+        ForgeDirection up = MMUtils.nullIfUnknown(tile.getUp());
+        ForgeDirection forward = MMUtils.nullIfUnknown(tile.getForward());
+
+        if (up != null && forward != null) {
+            up = transform.apply(up);
+            forward = transform.apply(forward);
+
+            tile.setOrientation(forward, up);
+        }
+
+        if (tile instanceof IPartHost partHost) {
+            IFacadeContainer facadeContainer = partHost.getFacadeContainer();
+
+            ItemStack[] aePartsStack = new ItemStack[ForgeDirection.VALID_DIRECTIONS.length];
+            NBTTagCompound[] aePartsNBT = new NBTTagCompound[ForgeDirection.VALID_DIRECTIONS.length];
+            List<ItemStack>[] aePartsDrops = new List[ForgeDirection.VALID_DIRECTIONS.length];
+            ForgeDirection[] aePartsDir = new ForgeDirection[ForgeDirection.VALID_DIRECTIONS.length];
+
+            PortableItemStack[] aeFacades = new PortableItemStack[ForgeDirection.VALID_DIRECTIONS.length];
+            ForgeDirection[] aeFacadesDir = new ForgeDirection[ForgeDirection.VALID_DIRECTIONS.length];
+
+            for (ForgeDirection dir : ForgeDirection.VALID_DIRECTIONS) {
+                IPart part = partHost.getPart(dir);
+
+                if (part != null) {
+                    ForgeDirection newDir = transform.apply(dir);
+
+                    aePartsDir[dir.ordinal()] = newDir;
+
+                    if (dir != newDir) {
+                        aePartsStack[newDir.ordinal()] = part.getItemStack(PartItemStack.Network);
+
+                        NBTTagCompound nbt = new NBTTagCompound();
+                        part.writeToNBT(nbt);
+                        aePartsNBT[newDir.ordinal()] = nbt;
+
+                        List<ItemStack> drops = new ArrayList<>();
+                        part.getDrops(drops, true);
+                        aePartsDrops[newDir.ordinal()] = drops;
+
+                        partHost.removePart(dir, true);
+                    }
+                }
+            }
+
+            for (ForgeDirection dir : ForgeDirection.VALID_DIRECTIONS) {
+                IFacadePart facadePart = facadeContainer.getFacade(dir);
+
+                if (facadePart != null) {
+                    ForgeDirection newDir = transform.apply(dir);
+
+                    aeFacadesDir[dir.ordinal()] = newDir;
+                    aeFacades[newDir.ordinal()] = PortableItemStack.withNBT(facadePart.getItemStack());
+
+                    if (dir != newDir) {
+                        facadeContainer.removeFacade(partHost, dir);
+                    }
+                }
+            }
+
+            for (ForgeDirection dir : ForgeDirection.VALID_DIRECTIONS) {
+                if (aePartsDir[dir.ordinal()] == dir) continue;
+
+                ItemStack partStack = aePartsStack[dir.ordinal()];
+                if (partStack == null) continue;
+
+                List<ItemStack> drops = aePartsDrops[dir.ordinal()];
+
+                if (!partHost.canAddPart(partStack, dir)) {
+                    ctx.givePlayerItems(partStack);
+                    refundDrops(ctx, drops);
+                    ctx.error(
+                        new ChatComponentTranslation(
+                            "mm.info.error.invalid_location",
+                            new ChatComponentTranslation(MMUtils.getDirectionUnlocalizedName(dir, true)),
+                            new ChatComponentItemName(partStack)
+                        )
+                    );
+                    continue;
+                }
+
+                if (partHost.addPart(partStack, dir, ctx.getRealPlayer()) == null) {
+                    ctx.givePlayerItems(partStack);
+                    refundDrops(ctx, drops);
+                    continue;
+                }
+
+                IPart part = partHost.getPart(dir);
+                part.readFromNBT(aePartsNBT[dir.ordinal()]);
+            }
+
+            for (ForgeDirection dir : ForgeDirection.VALID_DIRECTIONS) {
+                if (aeFacadesDir[dir.ordinal()] == dir) continue;
+
+                PortableItemStack facade = aeFacades[dir.ordinal()];
+                if (facade == null) continue;
+                if (!(facade.getItem() instanceof ItemFacade itemFacade)) continue;
+
+                facadeContainer.removeFacade(partHost, dir);
+
+                IFacadePart facadePart = itemFacade.createPartFromItemStack(facade.toStack(), dir);
+
+                if (facadePart == null) continue;
+
+                if (!facadeContainer.addFacade(facadePart)) {
+                    ctx.givePlayerItems(facade.toStack());
+                }
+            }
+        }
+    }
+
+    protected void refundDrops(MoveApplyContext ctx, List<ItemStack> drops) {
+        for (ItemStack is : drops) {
+            if (!Mods.AE2FluidCraft.isModLoaded() || !tryRefundFluidPacket(ctx, is)) {
+                ctx.givePlayerItems(is);
+            }
+        }
+    }
+
+    @Optional(Mods.Names.AE2_FLUID_CRAFT)
+    private static boolean tryRefundFluidPacket(MoveApplyContext ctx, ItemStack is) {
+        if (is.getItem() instanceof ItemFluidPacket) {
+            BigFluidStack bfs = BigFluidStack.create(ItemFluidPacket.getFluidAEStack(is));
+            ctx.givePlayerFluids(Collections.singletonList(bfs));
+            return true;
+        }
+        return false;
     }
 
     public static void updateCraftingClusters(Map<Object, Object> states) {

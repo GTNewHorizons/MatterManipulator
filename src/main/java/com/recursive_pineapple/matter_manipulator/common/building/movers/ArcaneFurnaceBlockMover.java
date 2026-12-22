@@ -9,11 +9,16 @@ import net.minecraft.nbt.NBTTagList;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.world.World;
 
+import net.minecraftforge.common.util.ForgeDirection;
+
 import com.gtnewhorizon.gtnhlib.util.CoordinatePacker;
 import com.gtnewhorizon.gtnhlib.util.data.ImmutableBlockMeta;
 import com.recursive_pineapple.matter_manipulator.common.building.AbstractBuildable;
 import com.recursive_pineapple.matter_manipulator.common.building.BlockSpec;
 import com.recursive_pineapple.matter_manipulator.common.building.InteropConstants;
+import com.recursive_pineapple.matter_manipulator.common.items.manipulator.Transform;
+
+import org.joml.Vector3i;
 
 import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
@@ -62,8 +67,18 @@ public class ArcaneFurnaceBlockMover extends StructurePartBlockMover {
         for (int dx = -1; dx <= 1; dx++) {
             for (int dy = -1; dy <= 1; dy++) {
                 for (int dz = -1; dz <= 1; dz++) {
-                    if (world.getTileEntity(x + dx, y + dy, z + dz) instanceof TileArcaneFurnace core) {
+                    int cx = x + dx;
+                    int cy = y + dy;
+                    int cz = z + dz;
+                    if (world.getTileEntity(cx, cy, cz) instanceof TileArcaneFurnace core) {
                         emptyCore(ctx, core);
+                        if (ctx.isInSourceRegion(cx, cy, cz)) {
+                            // Clear with temp meta 1 to skip Blaze spawn and restoreBlocks().
+                            world.removeTileEntity(cx, cy, cz);
+                            world.setBlockMetadataWithNotify(cx, cy, cz, 1, 2);
+                            world.setBlock(cx, cy, cz, Blocks.air, 1, 2);
+                            world.setBlockMetadataWithNotify(cx, cy, cz, 0, 2);
+                        }
                     }
                 }
             }
@@ -82,11 +97,16 @@ public class ArcaneFurnaceBlockMover extends StructurePartBlockMover {
                 MemberRef memberRef = getMemberRef(ctx, marker.getLong(OLD_POS_TAG));
                 if (memberRef != null) {
                     PendingArcaneFurnace furnace = memberRef.furnace;
+                    Vector3i rel = new Vector3i(memberRef.relX, memberRef.relY, memberRef.relZ);
+                    Transform transform = ctx.getConfig().transform;
+                    if (transform != null) {
+                        transform.apply(rel);
+                    }
                     furnace.recordPlacedShell(
                         ctx.getWorld(),
-                        x - memberRef.relX,
-                        y - memberRef.relY,
-                        z - memberRef.relZ,
+                        x - rel.x,
+                        y - rel.y,
+                        z - rel.z,
                         x,
                         y,
                         z
@@ -154,6 +174,9 @@ public class ArcaneFurnaceBlockMover extends StructurePartBlockMover {
     }
 
     private static MemberRef trySnapshotFurnace(MoveApplyContext ctx, World world, int x, int y, int z, long selfOldPos) {
+        Transform transform = ctx.getConfig().transform;
+        if (transform != null && transform.apply(ForgeDirection.UP) != ForgeDirection.UP) { return null; }
+
         int coreX = 0, coreY = 0, coreZ = 0;
         TileArcaneFurnace core = null;
 
