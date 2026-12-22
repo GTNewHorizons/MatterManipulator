@@ -64,6 +64,7 @@ import com.recursive_pineapple.matter_manipulator.common.building.MultipartAnaly
 import com.recursive_pineapple.matter_manipulator.common.building.PendingBlock;
 import com.recursive_pineapple.matter_manipulator.common.building.ProxiedWorld;
 import com.recursive_pineapple.matter_manipulator.common.building.movers.AEBlockMover;
+import com.recursive_pineapple.matter_manipulator.common.building.movers.ArcaneFurnaceBlockMover;
 import com.recursive_pineapple.matter_manipulator.common.building.movers.BlockMover;
 import com.recursive_pineapple.matter_manipulator.common.building.movers.BlockMovers;
 import com.recursive_pineapple.matter_manipulator.common.building.movers.FMPBlock;
@@ -200,6 +201,9 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
         if (buildable != null) {
             if (Mods.AppliedEnergistics2.isModLoaded()) {
                 AEBlockMover.updateCraftingClusters(getMoverState());
+            }
+            if (Mods.Thaumcraft.isModLoaded()) {
+                ArcaneFurnaceBlockMover.finishArcaneFurnaces(getMoverState(), buildable);
             }
 
             // Refund drops from blocks that were lost
