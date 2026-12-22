@@ -175,9 +175,7 @@ public class ArcaneFurnaceBlockMover extends StructurePartBlockMover {
 
     private static MemberRef trySnapshotFurnace(MoveApplyContext ctx, World world, int x, int y, int z, long selfOldPos) {
         Transform transform = ctx.getConfig().transform;
-        if (transform != null && transform.apply(ForgeDirection.UP) != ForgeDirection.UP) {
-            return null;
-        }
+        if (transform != null && transform.apply(ForgeDirection.UP) != ForgeDirection.UP) { return null; }
 
         int coreX = 0, coreY = 0, coreZ = 0;
         TileArcaneFurnace core = null;
