@@ -108,7 +108,6 @@ import li.cil.oc.common.tileentity.traits.Rotatable;
 import lombok.SneakyThrows;
 import thaumcraft.common.config.ConfigBlocks;
 import thaumcraft.common.tiles.TileBanner;
-import thaumcraft.common.tiles.TileTable;
 import thaumcraft.common.tiles.TileVisRelay;
 import thaumic.tinkerer.common.block.tile.tablet.TileAnimationTablet;
 
