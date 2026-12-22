@@ -19,6 +19,7 @@ import net.minecraft.block.BlockButton;
 import net.minecraft.block.BlockDirectional;
 import net.minecraft.block.BlockDoor;
 import net.minecraft.block.BlockDoublePlant;
+import net.minecraft.block.BlockLadder;
 import net.minecraft.block.BlockLever;
 import net.minecraft.block.BlockPistonBase;
 import net.minecraft.block.BlockPistonExtension;
@@ -1119,9 +1120,18 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
                 String sideText = spec.getProperty(CopyableProperty.FACING);
                 if (sideText == null) return false;
                 ForgeDirection side = ForgeDirection.valueOf(sideText.toUpperCase());
+                if (side.offsetY != 0 || side == ForgeDirection.UNKNOWN) return false;
 
                 if (!world.getBlock(x - side.offsetX, y - side.offsetY, z - side.offsetZ).getMaterial().isSolid()) return false;
             }
+        }
+
+        if (block instanceof BlockLadder) {
+            String sideText = spec.getProperty(CopyableProperty.FACING);
+            if (sideText == null) return false;
+            ForgeDirection side = ForgeDirection.valueOf(sideText.toUpperCase());
+            if (side.offsetY != 0 || side == ForgeDirection.UNKNOWN) return false;
+            if (!world.isSideSolid(x - side.offsetX, y, z - side.offsetZ, side)) return false;
         }
 
         if (block instanceof BlockTorch) {
@@ -1691,6 +1701,10 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
          **/
         @Override
         public boolean setBlock(int x, int y, int z, Block block, int meta, int flags) {
+            return setBlockInternal(x, y, z, block, meta, flags, false);
+        }
+
+        private boolean setBlockInternal(int x, int y, int z, Block block, int meta, int flags, boolean forceMoveRemoval) {
             Move move = null;
 
             long packedCoord = CoordinatePacker.pack(x, y, z);
@@ -1707,12 +1721,22 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
                 }
             }
 
-            boolean isMoveSnapshotted = move != null && move.snapshotted();
+            boolean isMoveSnapshotted = !forceMoveRemoval && move != null && move.snapshotted();
 
             if (move != null && !move.snapshotted()) {
                 worldMoveContext.move = move;
                 worldMoveContext.fromSrc = true;
                 move.snapshot(worldMoveContext);
+            }
+
+            // Snapshot the other half before removing this block so partner-dependent properties
+            // (such as BlockDoor upper half reading facing/open from y - 1) see the intact block.
+            Move otherHalfMove = move != null ? getOtherHalf(move) : null;
+            boolean shouldRemoveOtherHalf = otherHalfMove != null && !otherHalfMove.snapshotted();
+            if (shouldRemoveOtherHalf) {
+                worldMoveContext.move = otherHalfMove;
+                worldMoveContext.fromSrc = true;
+                otherHalfMove.snapshot(worldMoveContext);
             }
 
             boolean shouldRemoveBlock = (move != null && !isMoveSnapshotted) || block == null || block == Blocks.air;
@@ -1761,8 +1785,15 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
             if (block != null && block != Blocks.air && !(move != null && !isMoveSnapshotted)) {
                 LongList prevDefer = ChestNotificationDeferral.pushDefer(deferredChestNotifications);
                 boolean success;
+                int placeMeta = meta;
+                if (state.config.transform != null && world == state.config.coordC.getWorld() && movesDestTable.containsKey(packedCoord)) {
+                    Move destMove = movesTable.get(movesDestTable.get(packedCoord));
+                    if (destMove != null && destMove.snapshotted() && destMove.spec != null && destMove.spec.getBlock() == block) {
+                        placeMeta = proxiedWorld.getTransformedMeta(block, meta, destMove.spec);
+                    }
+                }
                 try {
-                    success = world.setBlock(x, y, z, block, meta, flags & ~1);
+                    success = world.setBlock(x, y, z, block, placeMeta, flags & ~1);
                 } finally {
                     ChestNotificationDeferral.restoreDefer(prevDefer);
                 }
@@ -1774,9 +1805,8 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
             }
 
             // Remove the other-half
-            Move otherHalfMove = move != null ? getOtherHalf(move) : null;
-            if (otherHalfMove != null && !otherHalfMove.snapshotted()) {
-                this.setBlockToAir(otherHalfMove.src.x, otherHalfMove.src.y, otherHalfMove.src.z);
+            if (shouldRemoveOtherHalf) {
+                this.setBlockInternal(otherHalfMove.src.x, otherHalfMove.src.y, otherHalfMove.src.z, Blocks.air, 0, 3, true);
             }
 
             if (world == state.config.coordC.getWorld() && movesDestTable.containsKey(packedCoord)) {
@@ -2056,7 +2086,7 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
             long packedCoord = CoordinatePacker.pack(x, y, z);
             Move move = world == state.config.coordA.getWorld() ? movesTable.get(packedCoord) : null;
 
-            if (move != null && !move.snapshotted() && blockIn.getMaterial() == Material.piston && (eventId == 0 || eventId == 1)) return;
+            if (move != null && !move.snapshotted() && blockIn.getMaterial() == Material.piston) return;
 
             world.addBlockEvent(x, y, z, blockIn, eventId, eventParameter);
         }
