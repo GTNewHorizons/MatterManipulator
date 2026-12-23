@@ -391,7 +391,7 @@ public class FSMBuild extends FSM<FSMBuild.State, FSMBuild> {
 
                 applyContext.pendingBlock = block;
                 boolean didSomething = block.apply(applyContext, world);
-                rememberP2POutputs(block);
+                rememberApplied(block);
 
                 if (didSomething || alwaysDoSomething) {
                     buildable.playSound(world, x, y, z, SoundResource.MOB_ENDERMEN_PORTAL);
@@ -557,7 +557,7 @@ public class FSMBuild extends FSM<FSMBuild.State, FSMBuild> {
             if (supportsConfiguring()) {
                 applyContext.pendingBlock = pending;
                 pending.apply(applyContext, world);
-                rememberP2POutputs(pending);
+                rememberApplied(pending);
             }
 
             wirelessLinkFixer.tryApply(world, x, y, z);
@@ -638,7 +638,7 @@ public class FSMBuild extends FSM<FSMBuild.State, FSMBuild> {
 
         applyContext.pendingBlock = pending;
         pending.apply(applyContext, world);
-        rememberP2POutputs(pending);
+        rememberApplied(pending);
         wirelessLinkFixer.tryApply(world, x, y, z);
 
         placedAmount++;
@@ -720,6 +720,7 @@ public class FSMBuild extends FSM<FSMBuild.State, FSMBuild> {
 
     @FSM.Event(State.NAMES.COMPLETE)
     protected boolean completeBuild() {
+        buildable.startComputers();
         finishBuild();
         sendInfoToPlayer(player, "mm.info.finished_placing");
         return true;
@@ -730,7 +731,9 @@ public class FSMBuild extends FSM<FSMBuild.State, FSMBuild> {
         return finished;
     }
 
-    private void rememberP2POutputs(PendingBlock applied) {
+    private void rememberApplied(PendingBlock applied) {
+        buildable.rememberComputer(applied);
+
         if (applied.smartCopy != null && applied.smartCopy.action == SmartCopyIntegration.SmartCopyAction.INTERFACE_TO_P2P) {
             appliedP2POutputs.add(applied);
         }
