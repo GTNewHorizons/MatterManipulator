@@ -208,7 +208,7 @@ public class PendingBuild extends AbstractBuildable implements IBuildable {
             boolean canPlace = switch (state.config.removeMode) {
                 case NONE -> existing.getBlock().isAir(world, x, y, z);
                 case REPLACEABLE -> existing.getBlock().isReplaceable(world, x, y, z);
-                case ALL -> true;
+                case ALL, CONFLICTING -> true;
             };
 
             canPlace &= existing.getBlock().getBlockHardness(world, x, y, z) >= 0;
