@@ -42,6 +42,7 @@ import com.recursive_pineapple.matter_manipulator.common.building.BlockSpec;
 import com.recursive_pineapple.matter_manipulator.common.building.ImmutableBlockSpec;
 import com.recursive_pineapple.matter_manipulator.common.building.PendingBlock;
 import com.recursive_pineapple.matter_manipulator.common.items.manipulator.MMConfig.VoxelAABB;
+import com.recursive_pineapple.matter_manipulator.common.items.manipulator.MMState.BlockRemoveMode;
 import com.recursive_pineapple.matter_manipulator.common.items.manipulator.MMState.DistanceFilter;
 import com.recursive_pineapple.matter_manipulator.common.items.manipulator.MMState.PlaceMode;
 import com.recursive_pineapple.matter_manipulator.common.items.manipulator.MMState.Shape;
@@ -208,26 +209,31 @@ public class MMRenderer {
         Location coordA = state.config.getCoordA(player.worldObj, lookingAt);
         Location coordB = state.config.getCoordB(player.worldObj, lookingAt);
         Location coordC = state.config.getCoordC(player.worldObj, lookingAt);
+        Location coordD = state.config.getCoordD(player.worldObj, lookingAt);
 
         if (state.config.placeMode == PlaceMode.CABLES) ItemMatterManipulator.moveCableCornersWithCoordA(state, coordA);
 
         state.config.coordA = coordA;
         state.config.coordB = coordB;
         state.config.coordC = coordC;
+        state.config.coordD = coordD;
 
         boolean isAValid = coordA != null && coordA.isInWorld(player.worldObj);
         boolean isBValid = coordB != null && coordB.isInWorld(player.worldObj);
         boolean isCValid = coordC != null && coordC.isInWorld(player.worldObj);
+        boolean isDValid = coordD != null && coordD.isInWorld(player.worldObj);
 
         boolean isValid = isAValid && isBValid;
 
         List<Vector3i> cablePoints = null;
 
         // For cylinders, coord B must be pinned to one of the axis planes and coord C must be on the normal of that plane
-        if (state.config.placeMode == PlaceMode.GEOMETRY && state.config.shape == Shape.CYLINDER) {
+        if (state.config.placeMode == PlaceMode.GEOMETRY && state.config.shape.requiresC()) {
             isValid &= isCValid;
 
-            if (isAValid && isBValid) {
+            if (state.config.shape.requiresD()) isValid &= isDValid;
+
+            if (isAValid && isBValid && state.config.shape.pinsCoords()) {
                 Objects.requireNonNull(coordA);
                 Objects.requireNonNull(coordB);
 
@@ -285,6 +291,11 @@ public class MMRenderer {
             drawRulers(coordC, false, event.partialTicks);
         }
 
+        if (isDValid && state.config.coordDOffset != null) {
+            GL11.glColor4f(0.15f, 0.6f, 0.75f, 0.75F);
+            drawRulers(coordD, false, event.partialTicks);
+        }
+
         if (isAValid && isBValid) {
             Objects.requireNonNull(coordA);
             Objects.requireNonNull(coordB);
@@ -308,6 +319,16 @@ public class MMRenderer {
                 vC = coordC.toVec();
 
                 aabb.union(vC);
+
+                if (state.config.shape == Shape.PLANE) {
+                    Vector3i cornerOppositeA = new Vector3i(vB).add(vC).sub(vA);
+                    aabb.union(cornerOppositeA);
+                }
+            }
+
+            if (state.config.placeMode == PlaceMode.GEOMETRY && state.config.shape.requiresD() && isDValid) {
+                Objects.requireNonNull(coordD);
+                aabb.union(coordD.toVec());
             }
 
             BoxRenderer.INSTANCE.start(event.partialTicks);
@@ -558,7 +579,9 @@ public class MMRenderer {
         RenderHints.INSTANCE.start();
         RenderHints.INSTANCE.setDepthTest(!RenderingConfig.hintsOnTop && state.config.placeMode != PlaceMode.EXCHANGING);
 
-        hintPass = new HintPass(player.worldObj, analysisCache, playerLocation, maxRange);
+        BlockRemoveMode removeMode = state.hasCap(ItemMatterManipulator.ALLOW_REMOVING) ? state.config.removeMode : BlockRemoveMode.NONE;
+
+        hintPass = new HintPass(player.worldObj, analysisCache, playerLocation, maxRange, removeMode);
     }
 
     /** Runs the hint pass for up to {@link #HINT_BUDGET_NANOS} this frame. */
@@ -598,6 +621,7 @@ public class MMRenderer {
         final List<PendingBlock> blocks;
         final Location playerLocation;
         final int maxRange, buildable;
+        final BlockRemoveMode removeMode;
 
         final BlockSpec pooled = new BlockSpec();
         final LongOpenHashSet errors = MMRenderer.errors == null ? null : new LongOpenHashSet(MMRenderer.errors);
@@ -613,12 +637,25 @@ public class MMRenderer {
         /// Blocks within the manipulator's range, and how many of them were compared with the world
         int candidates, compared;
 
-        HintPass(World world, List<PendingBlock> blocks, Location playerLocation, int maxRange) {
+        HintPass(World world, List<PendingBlock> blocks, Location playerLocation, int maxRange, BlockRemoveMode removeMode) {
             this.world = world;
+            this.removeMode = removeMode;
             this.blocks = blocks;
             this.playerLocation = playerLocation;
             this.maxRange = maxRange;
             this.buildable = maxRange * maxRange;
+        }
+
+        private boolean isRemoved(int x, int y, int z) {
+            Block existing = world.getBlock(x, y, z);
+
+            if (existing.getBlockHardness(world, x, y, z) < 0) return false;
+
+            return switch (removeMode) {
+                case NONE, CONFLICTING -> false;
+                case REPLACEABLE -> existing.isReplaceable(world, x, y, z);
+                case ALL -> true;
+            };
         }
 
         /** @return True when the pass is done and the hints were handed to {@link RenderHints} */
@@ -657,6 +694,8 @@ public class MMRenderer {
                 }
 
                 if (spec.isAir && world.isAirBlock(pendingBlock.x, pendingBlock.y, pendingBlock.z)) continue;
+
+                if (spec.isAir && !isRemoved(pendingBlock.x, pendingBlock.y, pendingBlock.z)) continue;
 
                 Block block = pendingBlock.getBlock();
                 int meta = spec.blockMeta;

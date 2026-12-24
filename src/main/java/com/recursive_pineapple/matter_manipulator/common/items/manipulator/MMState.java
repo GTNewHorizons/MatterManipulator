@@ -93,6 +93,7 @@ import com.recursive_pineapple.matter_manipulator.common.uplink.IUplinkMulti;
 import com.recursive_pineapple.matter_manipulator.common.utils.MMUtils;
 import com.recursive_pineapple.matter_manipulator.common.utils.Mods;
 import com.recursive_pineapple.matter_manipulator.common.utils.Mods.Names;
+import com.recursive_pineapple.matter_manipulator.common.utils.voxels.ShapeIterator;
 
 import org.joml.Vector3f;
 import org.joml.Vector3i;
@@ -1165,6 +1166,8 @@ public class MMState {
             if (!Location.areCompatible(coordA, coordC) || !coordA.isInWorld(world)) { return new ArrayList<>(); }
         }
 
+        if (config.shape.requiresD() && !Location.areCompatible(coordA, config.coordD)) return new ArrayList<>();
+
         int x1 = config.coordA.x;
         int y1 = config.coordA.y;
         int z1 = config.coordA.z;
@@ -1196,6 +1199,16 @@ public class MMState {
             }
             case CYLINDER: {
                 iterateCylinder(pending, coordA.toVec(), coordB.toVec(), coordC.toVec(), filter);
+                break;
+            }
+            case CONE:
+            case PYRAMID:
+            case TORUS:
+            case POLYGON_TUBE:
+            case PLANE:
+            case TRIANGLE:
+            case TETRAHEDRON: {
+                iterateShape(pending, filter);
                 break;
             }
         }
@@ -1476,6 +1489,23 @@ public class MMState {
         }
     }
 
+    private void iterateShape(ArrayList<PendingBlock> pending, DistanceFilter filter) {
+        XSTR rng = new XSTR(config.hashCode());
+        ShapeIterator shape = ShapeIterator.create(config);
+        boolean isMixed = !hasOneSpecEach(config.corners, config.edges, config.faces, config.volumes);
+
+        while (shape.hasNext()) {
+            Vector3i voxel = shape.next();
+            boolean isFar = filter != null && !filter.keep(voxel.x, voxel.y, voxel.z);
+
+            // far blocks of a mix still take their random pick, or the mix would change as the player moves
+            if (isFar && !isMixed) continue;
+
+            PendingBlock block = shape.getBlock(voxel, config, rng);
+            if (!isFar) pending.add(block);
+        }
+    }
+
     /**
      * @Deprecated see {@link com.recursive_pineapple.matter_manipulator.common.utils.voxels.CylinderIterator}
      */
@@ -1738,13 +1768,31 @@ public class MMState {
         LINE,
         CUBE,
         SPHERE,
-        CYLINDER;
+        CYLINDER,
+        CONE,
+        PYRAMID,
+        TORUS,
+        POLYGON_TUBE,
+        PLANE,
+        TRIANGLE,
+        TETRAHEDRON;
 
         public boolean requiresC() {
             return switch (this) {
                 case LINE, CUBE, SPHERE -> false;
-                case CYLINDER -> true;
+                case CYLINDER, CONE, PYRAMID, TORUS, POLYGON_TUBE, PLANE, TRIANGLE, TETRAHEDRON -> true;
             };
+        }
+
+        public boolean pinsCoords() {
+            return switch (this) {
+                case CYLINDER, CONE, PYRAMID, TORUS, POLYGON_TUBE -> true;
+                case LINE, CUBE, SPHERE, PLANE, TRIANGLE, TETRAHEDRON -> false;
+            };
+        }
+
+        public boolean requiresD() {
+            return this == TETRAHEDRON;
         }
     }
 
@@ -1774,7 +1822,8 @@ public class MMState {
     public static enum BlockRemoveMode {
         NONE,
         REPLACEABLE,
-        ALL
+        ALL,
+        CONFLICTING
     }
 
     public static enum InterfaceCopyMode {
