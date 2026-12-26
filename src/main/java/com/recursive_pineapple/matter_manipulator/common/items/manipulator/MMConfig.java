@@ -1,6 +1,7 @@
 package com.recursive_pineapple.matter_manipulator.common.items.manipulator;
 
 import java.util.List;
+import java.util.Objects;
 
 import javax.annotation.Nullable;
 
@@ -49,6 +50,11 @@ public class MMConfig {
     public int shapeSides = 6;
     /** In quarter turns, 0 to 3 */
     public int shapeRotation;
+
+    /** Areas left out of the marked region, or put back in. The newest one that contains a block decides. */
+    public List<Exclusion> exclusions;
+    /** The first corner of the area that is being marked */
+    public Vector3i exclusionCorner;
 
     /** These blocks are what gets removed when exchanging */
     public WeightedSpecList replaceWhitelist = new WeightedSpecList(BlockSpec.air());
@@ -104,6 +110,18 @@ public class MMConfig {
         } else {
             return new Location(world, new Vector3i(lookingAt).add(coordDOffset));
         }
+    }
+
+    public boolean isExcluded(int x, int y, int z) {
+        if (exclusions == null) return false;
+
+        for (int i = exclusions.size() - 1; i >= 0; i--) {
+            Exclusion exclusion = exclusions.get(i);
+
+            if (exclusion.contains(x, y, z)) return !exclusion.include;
+        }
+
+        return false;
     }
 
     public static class VoxelAABB {
@@ -302,6 +320,8 @@ public class MMConfig {
         result = prime * result + ((cableHatchB == null) ? 0 : cableHatchB.hashCode());
         result = prime * result + shapeSides;
         result = prime * result + shapeRotation;
+        result = prime * result + ((exclusions == null) ? 0 : exclusions.hashCode());
+        result = prime * result + ((exclusionCorner == null) ? 0 : exclusionCorner.hashCode());
         result = prime * result + ((replaceWhitelist == null) ? 0 : replaceWhitelist.hashCode());
         result = prime * result + ((replaceWith == null) ? 0 : replaceWith.hashCode());
         result = prime * result + ((transform == null) ? 0 : transform.hashCode());
@@ -376,6 +396,8 @@ public class MMConfig {
             if (other.cableHatchB != null) return false;
         } else if (!cableHatchB.equals(other.cableHatchB)) return false;
         if (shapeSides != other.shapeSides || shapeRotation != other.shapeRotation) return false;
+        if (!Objects.equals(exclusions, other.exclusions)) return false;
+        if (!Objects.equals(exclusionCorner, other.exclusionCorner)) return false;
         if (replaceWhitelist == null) {
             if (other.replaceWhitelist != null) return false;
         } else if (!replaceWhitelist.equals(other.replaceWhitelist)) return false;

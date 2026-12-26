@@ -45,6 +45,7 @@ public class BoxRenderer {
 
     private LocalTessellator tes;
     private List<ModelQuadViewMutable> collectedQuads;
+    private final QuadViewComparator comparator = new QuadViewComparator();
 
     /**
      * Starts rendering fancy boxes. Should only be called once per frame, to allow quad sorting.
@@ -61,6 +62,7 @@ public class BoxRenderer {
         double d2 = camera.lastTickPosZ + (camera.posZ - camera.lastTickPosZ) * partialTickTime;
 
         tes.setTranslation(-d0, -d1, -d2);
+        comparator.setOrigin(d0, d1, d2);
     }
 
     /**
@@ -137,13 +139,14 @@ public class BoxRenderer {
         tes.collectQuads(collectedQuads);
         TessellatorManager.exitLocalMode();
 
-        collectedQuads.sort(new QuadViewComparator());
+        collectedQuads.sort(comparator);
 
         ByteBuffer bytes = CapturingTessellator.quadsToBuffer(collectedQuads, buffer.getVertexFormat());
 
         GL11.glEnable(GL11.GL_BLEND);
         OpenGlHelper.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA, GL11.GL_ONE, GL11.GL_ZERO);
         GL11.glDisable(GL11.GL_TEXTURE_2D);
+        GL11.glDepthMask(false);
 
         program.use();
 
@@ -154,6 +157,7 @@ public class BoxRenderer {
 
         ShaderProgram.clear();
 
+        GL11.glDepthMask(true);
         GL11.glEnable(GL11.GL_TEXTURE_2D);
         GL11.glDisable(GL11.GL_BLEND);
 

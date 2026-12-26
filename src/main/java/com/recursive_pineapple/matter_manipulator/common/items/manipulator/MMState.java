@@ -438,18 +438,18 @@ public class MMState {
 
         if (t != null) t.cacheRotation();
 
-        Predicate<Vector3i> keepSource = null;
+        Predicate<Vector3i> keepSource = voxel -> !config.isExcluded(voxel.x, voxel.y, voxel.z);
         Vector3i clipMin = null, clipMax = null;
 
         if (filter != null && (t == null || config.arraySpan == null)) {
             Vector3i dest = new Vector3i();
 
-            keepSource = voxel -> {
+            keepSource = keepSource.and(voxel -> {
                 dest.set(voxel).sub(coordA.x, coordA.y, coordA.z);
                 if (t != null) t.apply(dest);
 
                 return filter.keep(dest.x + coordC.x, dest.y + coordC.y, dest.z + coordC.z);
-            };
+            });
 
             int r = filter.maxDistance;
             Vector3i c1 = toSource(filter.x - r - coordC.x, filter.y - r - coordC.y, filter.z - r - coordC.z, t);
@@ -798,6 +798,8 @@ public class MMState {
             int x = voxel.x;
             int y = voxel.y;
             int z = voxel.z;
+
+            if (config.isExcluded(x, y, z)) continue;
 
             if (filter != null && !filter.keep(x, y, z)) continue;
 
@@ -1810,6 +1812,10 @@ public class MMState {
         EXCH_SET_REPLACE,
         PICK_CABLE,
         MARK_ARRAY,
+        MARK_EXCLUDE_A,
+        MARK_EXCLUDE_B,
+        MARK_INCLUDE_A,
+        MARK_INCLUDE_B,
     }
 
     public static enum BlockSelectMode {

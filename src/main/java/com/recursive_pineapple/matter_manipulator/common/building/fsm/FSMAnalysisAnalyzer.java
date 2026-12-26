@@ -5,6 +5,7 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.ListIterator;
 import java.util.function.BiPredicate;
+import java.util.function.Predicate;
 
 import net.minecraft.world.World;
 
@@ -121,7 +122,8 @@ public class FSMAnalysisAnalyzer extends FSM<FSMAnalysisAnalyzer.State, FSMAnaly
     @FSM.Event(State.NAMES.INIT_REGION)
     protected boolean initRegionAnalyzer() {
         boolean checkTiles = state.config.placeMode == MMState.PlaceMode.COPYING;
-        regionAnalyzer = new FSMRegionAnalyzer(world, state.config.coordA, state.config.coordB, checkTiles, blocks);
+        Predicate<Vector3i> keep = voxel -> !state.config.isExcluded(voxel.x, voxel.y, voxel.z);
+        regionAnalyzer = new FSMRegionAnalyzer(world, state.config.coordA, state.config.coordB, checkTiles, keep, blocks);
         getScheduler().scheduleWork(regionAnalyzer);
         return true;
     }

@@ -547,6 +547,10 @@ public class ItemMatterManipulator extends Item implements ISpecialElectricItem,
                     case EXCH_SET_TARGET -> "mm.tooltip.pending_action.exch_set_target";
                     case PICK_CABLE -> "mm.tooltip.pending_action.pick_cable";
                     case MARK_ARRAY -> "mm.tooltip.pending_action.mark_array";
+                    case MARK_EXCLUDE_A -> "mm.tooltip.pending_action.mark_exclude_a";
+                    case MARK_EXCLUDE_B -> "mm.tooltip.pending_action.mark_exclude_b";
+                    case MARK_INCLUDE_A -> "mm.tooltip.pending_action.mark_include_a";
+                    case MARK_INCLUDE_B -> "mm.tooltip.pending_action.mark_include_b";
                 }));
             }
 
@@ -733,6 +737,7 @@ public class ItemMatterManipulator extends Item implements ISpecialElectricItem,
                 state.config.cableCorners = null;
                 state.config.cableHatchA = getClickedCableHatch(player, hit);
                 state.config.cableHatchB = null;
+                state.config.exclusions = null;
                 state.config.action = PendingAction.MOVING_COORDS;
             }
 
@@ -767,6 +772,8 @@ public class ItemMatterManipulator extends Item implements ISpecialElectricItem,
                 Vector3i lookingAt = MMUtils.getLookingAtLocation(player);
 
                 Location movedA = state.config.getCoordA(world, lookingAt);
+
+                moveExclusionsWithRegion(state, movedA);
 
                 if (state.config.placeMode == PlaceMode.CABLES) {
                     moveCableCornersWithCoordA(state, movedA);
@@ -873,6 +880,26 @@ public class ItemMatterManipulator extends Item implements ISpecialElectricItem,
                 state.config.action = null;
                 return true;
             }
+            case MARK_EXCLUDE_A: {
+                state.config.exclusionCorner = MMUtils.getLookingAtLocation(player);
+                state.config.action = PendingAction.MARK_EXCLUDE_B;
+                return true;
+            }
+            case MARK_EXCLUDE_B: {
+                addExclusion(player, state, false);
+                state.config.action = null;
+                return true;
+            }
+            case MARK_INCLUDE_A: {
+                state.config.exclusionCorner = MMUtils.getLookingAtLocation(player);
+                state.config.action = PendingAction.MARK_INCLUDE_B;
+                return true;
+            }
+            case MARK_INCLUDE_B: {
+                addExclusion(player, state, true);
+                state.config.action = null;
+                return true;
+            }
         }
 
         return false;
@@ -972,6 +999,35 @@ public class ItemMatterManipulator extends Item implements ISpecialElectricItem,
             movedA.y = pinned.y;
             movedA.z = pinned.z;
         }
+    }
+
+    private static void addExclusion(EntityPlayer player, MMState state, boolean include) {
+        MMConfig config = state.config;
+
+        if (config.exclusionCorner == null) return;
+
+        if (config.exclusions == null) config.exclusions = new ArrayList<>();
+
+        config.exclusions.add(new Exclusion(config.exclusionCorner, MMUtils.getLookingAtLocation(player), include));
+    }
+
+    public static void moveExclusions(MMState state, Vector3i offset) {
+        if (state.config.exclusions == null) return;
+
+        for (Exclusion exclusion : state.config.exclusions) {
+            exclusion.a.add(offset);
+            exclusion.b.add(offset);
+        }
+    }
+
+    public static void moveExclusionsWithRegion(MMState state, Location movedA) {
+        MMConfig config = state.config;
+
+        boolean wholeRegionMoves = config.coordAOffset != null && config.coordBOffset != null;
+
+        if (!wholeRegionMoves || config.coordA == null) return;
+
+        moveExclusions(state, movedA.toVec().sub(config.coordA.toVec()));
     }
 
     public void onMMBPressed(EntityPlayer player, ItemStack stack, MMState state) {
@@ -1584,7 +1640,7 @@ public class ItemMatterManipulator extends Item implements ISpecialElectricItem,
                     case GEOMETRY -> addGeometryOptions(builder, buildContext, heldStack, initialState);
                     case COPYING -> addCopyingOptions(builder, buildContext, heldStack, initialState);
                     case MOVING -> addMovingOptions(builder, buildContext, heldStack, initialState);
-                    case EXCHANGING -> addExchangingOptions(builder, buildContext, heldStack);
+                    case EXCHANGING -> addExchangingOptions(builder, buildContext, heldStack, initialState);
                     case CABLES -> addCableOptions(builder, buildContext, heldStack);
                 }
             });
@@ -1867,6 +1923,7 @@ public class ItemMatterManipulator extends Item implements ISpecialElectricItem,
                     Messages.MarkCopy.sendToServer();
                 })
             .done()
+            .pipe(menu -> addExclusionOptions(menu, initialState))
             .branch()
                 .label(StatCollector.translateToLocal("mm.gui.edit_stack"))
                 .option()
@@ -1998,6 +2055,7 @@ public class ItemMatterManipulator extends Item implements ISpecialElectricItem,
                     Messages.MarkCut.sendToServer();
                 })
             .done()
+            .pipe(menu -> addExclusionOptions(menu, initialState))
             .option()
                 .label(StatCollector.translateToLocal("mm.gui.mark_paste"))
                 .onClicked(() -> {
@@ -2006,7 +2064,7 @@ public class ItemMatterManipulator extends Item implements ISpecialElectricItem,
             .done();
     }
 
-    private void addExchangingOptions(RadialMenuBuilder builder, UIBuildContext buildContext, ItemStack heldStack) {
+    private void addExchangingOptions(RadialMenuBuilder builder, UIBuildContext buildContext, ItemStack heldStack, MMState initialState) {
         builder
             .branch()
                 .label(StatCollector.translateToLocal("mm.gui.edit_replace_whitelist"))
@@ -2035,6 +2093,7 @@ public class ItemMatterManipulator extends Item implements ISpecialElectricItem,
                     Messages.SetPendingAction.sendToServer(PendingAction.EXCH_SET_TARGET);
                 })
             .done()
+            .pipe(menu -> addExclusionOptions(menu, initialState))
             .branch()
                 .label(StatCollector.translateToLocal("mm.gui.move_coords"))
                 .option()
@@ -2059,6 +2118,42 @@ public class ItemMatterManipulator extends Item implements ISpecialElectricItem,
                     .label(StatCollector.translateToLocal("mm.gui.move_here"))
                     .onClicked(() -> {
                         Messages.MoveHere.sendToServer();
+                    })
+                .done()
+            .done();
+    }
+
+    private void addExclusionOptions(RadialMenuBuilder builder, MMState initialState) {
+        List<Exclusion> exclusions = initialState.config.exclusions;
+        boolean hasExclusions = exclusions != null && !exclusions.isEmpty();
+
+        builder
+            .branch()
+                .label(StatCollector.translateToLocal("mm.gui.exclusions"))
+                .option()
+                    .label(StatCollector.translateToLocal("mm.gui.add_exclusion"))
+                    .onClicked(() -> {
+                        Messages.SetPendingAction.sendToServer(PendingAction.MARK_EXCLUDE_A);
+                    })
+                .done()
+                .option()
+                    .label(StatCollector.translateToLocal("mm.gui.add_inclusion"))
+                    .onClicked(() -> {
+                        Messages.SetPendingAction.sendToServer(PendingAction.MARK_INCLUDE_A);
+                    })
+                .done()
+                .option()
+                    .label(StatCollector.translateToLocal("mm.gui.remove_last_exclusion"))
+                    .hidden(!hasExclusions)
+                    .onClicked(() -> {
+                        Messages.RemoveLastExclusion.sendToServer();
+                    })
+                .done()
+                .option()
+                    .label(StatCollector.translateToLocal("mm.gui.clear_exclusions"))
+                    .hidden(!hasExclusions)
+                    .onClicked(() -> {
+                        Messages.ClearExclusions.sendToServer();
                     })
                 .done()
             .done();
@@ -2293,6 +2388,7 @@ public class ItemMatterManipulator extends Item implements ISpecialElectricItem,
 
             if (coord == Coord.Copy) {
                 moveCableCorners(currState, loc);
+                moveExclusions(currState, loc);
             } else if (coord != Coord.Stack) {
                 currState.config.cableCorners = null;
             }
@@ -2401,17 +2497,7 @@ public class ItemMatterManipulator extends Item implements ISpecialElectricItem,
 
                 switch (coord) {
                     case Copy -> {
-                        if (currState.config.cableCorners != null) {
-                            Messages.MoveCablePath.sendToServer(loc);
-                        } else {
-                            if (currState.config.coordA != null) {
-                                Messages.SetA.sendToServer(currState.config.coordA.toVec());
-                            }
-
-                            if (currState.config.coordB != null) {
-                                Messages.SetB.sendToServer(currState.config.coordB.toVec());
-                            }
-                        }
+                        Messages.MoveRegion.sendToServer(loc);
                     }
                     case CopyA -> {
                         Messages.SetA.sendToServer(loc);

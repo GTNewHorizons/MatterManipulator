@@ -109,7 +109,13 @@ public class PendingMove extends AbstractBuildable implements IBuildable {
     }
 
     public boolean isInSourceRegion(int x, int y, int z) {
-        return x >= srcMinX && x <= srcMaxX && y >= srcMinY && y <= srcMaxY && z >= srcMinZ && z <= srcMaxZ;
+        return x >= srcMinX &&
+            x <= srcMaxX &&
+            y >= srcMinY &&
+            y <= srcMaxY &&
+            z >= srcMinZ &&
+            z <= srcMaxZ &&
+            !state.config.isExcluded(x, y, z);
     }
 
     public Map<Object, Object> getMoverState() {
@@ -456,6 +462,8 @@ public class PendingMove extends AbstractBuildable implements IBuildable {
         for (int y = minY; y <= maxY; y++) {
             for (int x = minX; x <= maxX; x++) {
                 for (int z = minZ; z <= maxZ; z++) {
+                    if (state.config.isExcluded(x, y, z)) continue;
+
                     int dX = x - x1;
                     int dY = y - y1;
                     int dZ = z - z1;

@@ -1,5 +1,6 @@
 package com.recursive_pineapple.matter_manipulator.common.items.manipulator;
 
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
@@ -44,6 +45,7 @@ import com.recursive_pineapple.matter_manipulator.common.building.PendingBlock;
 import com.recursive_pineapple.matter_manipulator.common.items.manipulator.MMConfig.VoxelAABB;
 import com.recursive_pineapple.matter_manipulator.common.items.manipulator.MMState.BlockRemoveMode;
 import com.recursive_pineapple.matter_manipulator.common.items.manipulator.MMState.DistanceFilter;
+import com.recursive_pineapple.matter_manipulator.common.items.manipulator.MMState.PendingAction;
 import com.recursive_pineapple.matter_manipulator.common.items.manipulator.MMState.PlaceMode;
 import com.recursive_pineapple.matter_manipulator.common.items.manipulator.MMState.Shape;
 import com.recursive_pineapple.matter_manipulator.common.utils.MMUtils;
@@ -212,6 +214,7 @@ public class MMRenderer {
         Location coordD = state.config.getCoordD(player.worldObj, lookingAt);
 
         if (state.config.placeMode == PlaceMode.CABLES) ItemMatterManipulator.moveCableCornersWithCoordA(state, coordA);
+        ItemMatterManipulator.moveExclusionsWithRegion(state, coordA);
 
         state.config.coordA = coordA;
         state.config.coordB = coordB;
@@ -296,6 +299,17 @@ public class MMRenderer {
             drawRulers(coordD, false, event.partialTicks);
         }
 
+        if (state.config.placeMode == PlaceMode.EXCHANGING && state.config.action != null) {
+            drawExclusionRulers(state, player, lookingAt, event.partialTicks);
+        }
+
+        boolean isRegionMarked = isAValid && isBValid;
+        if (state.config.placeMode == PlaceMode.EXCHANGING && !isRegionMarked) {
+            BoxRenderer.INSTANCE.start(event.partialTicks);
+            drawExclusions(state, player, lookingAt);
+            BoxRenderer.INSTANCE.finish();
+        }
+
         if (isAValid && isBValid) {
             Objects.requireNonNull(coordA);
             Objects.requireNonNull(coordB);
@@ -342,6 +356,8 @@ public class MMRenderer {
             } else {
                 BoxRenderer.INSTANCE.drawAround(aabb.toBoundingBox(), new Vector3f(0.15f, 0.6f, 0.75f));
             }
+
+            if (state.config.placeMode == PlaceMode.EXCHANGING) drawExclusions(state, player, lookingAt);
 
             BoxRenderer.INSTANCE.finish();
 
@@ -424,6 +440,13 @@ public class MMRenderer {
 
                     break;
                 }
+                case MARK_EXCLUDE_A:
+                case MARK_EXCLUDE_B:
+                case MARK_INCLUDE_A:
+                case MARK_INCLUDE_B: {
+                    drawExclusionRulers(state, player, lookingAt, event.partialTicks);
+                    break;
+                }
                 default: {
                     return;
                 }
@@ -462,6 +485,8 @@ public class MMRenderer {
                 BoxRenderer.INSTANCE
                     .drawAround(copyDeltas.toBoundingBox(), new Vector3f(0.15f, 0.6f, 0.75f));
             }
+
+            drawExclusions(state, player, lookingAt);
 
             VoxelAABB pasteDeltas = null;
 
@@ -532,6 +557,43 @@ public class MMRenderer {
             }
         } finally {
             BoxRenderer.INSTANCE.finish();
+        }
+    }
+
+    private static void drawExclusionRulers(MMState state, EntityPlayer player, Vector3i lookingAt, float partialTicks) {
+        switch (state.config.action) {
+            case MARK_EXCLUDE_A, MARK_EXCLUDE_B -> GL11.glColor4f(0.8f, 0.15f, 0.15f, 0.75F);
+            case MARK_INCLUDE_A, MARK_INCLUDE_B -> GL11.glColor4f(0.2f, 0.75f, 0.2f, 0.75F);
+            default -> { return; }
+        }
+
+        drawRulers(new Location(player.worldObj, lookingAt), false, partialTicks);
+    }
+
+    private static void drawExclusions(MMState state, EntityPlayer player, Vector3i lookingAt) {
+        Location coordA = state.config.coordA;
+        boolean isRegionInOtherDimension = coordA != null && !coordA.isInWorld(player.worldObj);
+
+        if (isRegionInOtherDimension) return;
+
+        PendingAction action = state.config.action;
+        Vector3i corner = state.config.exclusionCorner;
+
+        List<Exclusion> exclusions = new ArrayList<>();
+        if (state.config.exclusions != null) exclusions.addAll(state.config.exclusions);
+        if (action == PendingAction.MARK_EXCLUDE_B) exclusions.add(new Exclusion(corner, lookingAt, false));
+        if (action == PendingAction.MARK_INCLUDE_B) exclusions.add(new Exclusion(corner, lookingAt, true));
+
+        for (int i = 0; i < exclusions.size(); i++) {
+            Exclusion exclusion = exclusions.get(i);
+            List<Exclusion> newerOnes = exclusions.subList(i + 1, exclusions.size());
+
+            if (newerOnes.stream().anyMatch(newer -> newer.covers(exclusion))) continue;
+
+            BoxRenderer.INSTANCE.drawAround(
+                new VoxelAABB(exclusion.a, exclusion.b).toBoundingBox(),
+                exclusion.include ? new Vector3f(0.2f, 0.75f, 0.2f) : new Vector3f(0.8f, 0.15f, 0.15f)
+            );
         }
     }
 
