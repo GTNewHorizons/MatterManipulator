@@ -25,6 +25,7 @@ import java.util.function.BiPredicate;
 import java.util.function.Function;
 import java.util.function.IntConsumer;
 import java.util.function.IntSupplier;
+import java.util.function.Supplier;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiScreen;
@@ -1763,10 +1764,7 @@ public class ItemMatterManipulator extends Item implements ISpecialElectricItem,
                         case GEOMETRY -> transformWindow.buildGeomMode();
                     }
 
-                    ModularWindow window = transformWindow.build();
-                    GuiScreen screen = new TransparentModularGui(
-                        new ModularUIContainer(new ModularUIContext(buildContext2, null, true), window));
-                    FMLCommonHandler.instance().showGuiScreen(screen);
+                    transformWindow.open();
                 })
             .done();
     }
@@ -2143,6 +2141,13 @@ public class ItemMatterManipulator extends Item implements ISpecialElectricItem,
                     })
                 .done()
                 .option()
+                    .label(StatCollector.translateToLocal("mm.gui.edit_exclusions"))
+                    .hidden(!hasExclusions)
+                    .onClicked((menu, option, mouseButton, doubleClicked) -> {
+                        openExclusionEditor(builder.buildContext.getPlayer());
+                    })
+                .done()
+                .option()
                     .label(StatCollector.translateToLocal("mm.gui.remove_last_exclusion"))
                     .hidden(!hasExclusions)
                     .onClicked(() -> {
@@ -2157,6 +2162,18 @@ public class ItemMatterManipulator extends Item implements ISpecialElectricItem,
                     })
                 .done()
             .done();
+    }
+
+    private void openExclusionEditor(EntityPlayer player) {
+        List<Exclusion> exclusions = getState(player.getHeldItem()).config.exclusions;
+
+        // the server's reply to Clear Exclusions can arrive while the menu is open
+        if (exclusions == null || exclusions.isEmpty()) {
+            player.closeScreen();
+            return;
+        }
+
+        ExclusionEditor.open(new TransformWindow(new UIBuildContext(player)), exclusions);
     }
 
     private void addCableOptions(RadialMenuBuilder builder, UIBuildContext buildContext, ItemStack heldStack) {
@@ -2196,13 +2213,13 @@ public class ItemMatterManipulator extends Item implements ISpecialElectricItem,
             .done();
     }
 
-    private static final IDrawable LABEL_BACKGROUND = new Rectangle().setColor(0x80333333);
+    static final IDrawable LABEL_BACKGROUND = new Rectangle().setColor(0x80333333);
 
-    private static Widget padding(int width, int height) {
+    static Widget padding(int width, int height) {
         return new Row().setSize(width, height);
     }
 
-    private static Widget makeHeader(String text) {
+    static Widget makeHeader(String text) {
         return new MultiChildWidget()
             .addChild(
                 new MultiChildWidget()
@@ -2224,7 +2241,7 @@ public class ItemMatterManipulator extends Item implements ISpecialElectricItem,
     private static final AdaptableUITexture TEXT_FIELD_BACKGROUND = AdaptableUITexture
         .of("modularui2:gui/background/display_small", 18, 18, 1);
 
-    private enum Coord {
+    enum Coord {
         Copy,
         CopyA,
         CopyB,
@@ -2233,7 +2250,7 @@ public class ItemMatterManipulator extends Item implements ISpecialElectricItem,
         Stack
     }
 
-    private enum CoordComponent {
+    enum CoordComponent {
         X,
         Y,
         Z;
@@ -2257,10 +2274,22 @@ public class ItemMatterManipulator extends Item implements ISpecialElectricItem,
 
     @SideOnly(Side.CLIENT)
     private Row makeCoordinateEditor(EntityPlayer player, Coord coord, CoordComponent component) {
-        IntSupplier getter = createGetter(player, coord, component);
-        IntConsumer setter = createSetter(player, coord, component);
-        SizeStorage storage = new SizeStorage(player, coord, component);
+        return makeCoordinateRow(
+            coord,
+            component,
+            createGetter(player, coord, component),
+            createSetter(player, coord, component),
+            new SizeStorage(coord, component, () -> getRegionBox(player, coord)));
+    }
 
+    private static VoxelAABB getRegionBox(EntityPlayer player, Coord coord) {
+        MMConfig config = getState(player.getHeldItem()).config;
+
+        return coord == Coord.Paste ? config.getPasteVisualDeltas(null, false) : config.getCopyVisualDeltas(null);
+    }
+
+    @SideOnly(Side.CLIENT)
+    static Row makeCoordinateRow(Coord coord, CoordComponent component, IntSupplier getter, IntConsumer setter, SizeStorage storage) {
         IntSupplier getterVisual = () -> {
             int k = getter.getAsInt();
 
@@ -2516,35 +2545,26 @@ public class ItemMatterManipulator extends Item implements ISpecialElectricItem,
         };
     }
 
-    private static class SizeStorage {
+    static class SizeStorage {
 
-        private final EntityPlayer player;
         private final Coord coord;
         private final CoordComponent component;
+        private final Supplier<VoxelAABB> box;
         public int x, y, z;
         public boolean present;
 
-        SizeStorage(EntityPlayer player, Coord coord, CoordComponent component) {
-            this.player = player;
+        SizeStorage(Coord coord, CoordComponent component, Supplier<VoxelAABB> box) {
             this.coord = coord;
             this.component = component;
+            this.box = box;
             present = false;
         }
 
         public Vector3i get() {
             if (!present && GuiScreen.isCtrlKeyDown()) {
-                MMState currState = getState(player.getHeldItem());
+                VoxelAABB deltas = box.get();
 
-                Vector3i size;
-                VoxelAABB deltas;
-
-                if (coord == Coord.Paste) {
-                    deltas = currState.config.getPasteVisualDeltas(null, false);
-                } else {
-                    deltas = currState.config.getCopyVisualDeltas(null);
-                }
-
-                size = deltas == null ? new Vector3i(1, 1, 1) : deltas.size();
+                Vector3i size = deltas == null ? new Vector3i(1, 1, 1) : deltas.size();
 
                 x = size.x;
                 y = size.y;
@@ -2576,9 +2596,9 @@ public class ItemMatterManipulator extends Item implements ISpecialElectricItem,
         }
     }
 
-    private class TransformWindow {
-        private final UIBuildContext buildContext;
-        private final ModularWindow.Builder builder;
+    class TransformWindow {
+        final UIBuildContext buildContext;
+        final ModularWindow.Builder builder;
 
         public TransformWindow(UIBuildContext buildContext) {
             this.buildContext = buildContext;
@@ -3269,8 +3289,10 @@ public class ItemMatterManipulator extends Item implements ISpecialElectricItem,
             return buildContext.getPlayer().getHeldItem();
         }
 
-        public ModularWindow build() {
-            return builder.build();
+        public void open() {
+            GuiScreen screen = new TransparentModularGui(
+                new ModularUIContainer(new ModularUIContext(buildContext, null, true), builder.build()));
+            FMLCommonHandler.instance().showGuiScreen(screen);
         }
     }
     // spotless:on

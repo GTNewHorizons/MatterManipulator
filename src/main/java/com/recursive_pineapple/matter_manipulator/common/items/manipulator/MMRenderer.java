@@ -85,6 +85,8 @@ public class MMRenderer {
 
     private static boolean wasInUse = false;
 
+    public static Exclusion selectedExclusion = null;
+
     private MMRenderer() {}
 
     /** Just loads the class */
@@ -158,6 +160,8 @@ public class MMRenderer {
                     break;
                 }
             }
+
+            if (selectedExclusion != null) drawSelectedExclusion(state, player, event.partialTicks);
 
             if (hintPass != null) stepHints(player);
         } else {
@@ -570,11 +574,14 @@ public class MMRenderer {
         drawRulers(new Location(player.worldObj, lookingAt), false, partialTicks);
     }
 
-    private static void drawExclusions(MMState state, EntityPlayer player, Vector3i lookingAt) {
+    private static boolean isRegionInOtherDimension(MMState state, EntityPlayer player) {
         Location coordA = state.config.coordA;
-        boolean isRegionInOtherDimension = coordA != null && !coordA.isInWorld(player.worldObj);
 
-        if (isRegionInOtherDimension) return;
+        return coordA != null && !coordA.isInWorld(player.worldObj);
+    }
+
+    private static void drawExclusions(MMState state, EntityPlayer player, Vector3i lookingAt) {
+        if (isRegionInOtherDimension(state, player)) return;
 
         PendingAction action = state.config.action;
         Vector3i corner = state.config.exclusionCorner;
@@ -585,16 +592,27 @@ public class MMRenderer {
         if (action == PendingAction.MARK_INCLUDE_B) exclusions.add(new Exclusion(corner, lookingAt, true));
 
         for (int i = 0; i < exclusions.size(); i++) {
-            Exclusion exclusion = exclusions.get(i);
-            List<Exclusion> newerOnes = exclusions.subList(i + 1, exclusions.size());
-
-            if (newerOnes.stream().anyMatch(newer -> newer.covers(exclusion))) continue;
-
-            BoxRenderer.INSTANCE.drawAround(
-                new VoxelAABB(exclusion.a, exclusion.b).toBoundingBox(),
-                exclusion.include ? new Vector3f(0.2f, 0.75f, 0.2f) : new Vector3f(0.8f, 0.15f, 0.15f)
-            );
+            if (!Exclusion.isCovered(exclusions, i)) drawExclusion(exclusions.get(i));
         }
+    }
+
+    private static void drawExclusion(Exclusion exclusion) {
+        BoxRenderer.INSTANCE.drawAround(
+            exclusion.getBox().toBoundingBox(),
+            exclusion.include ? new Vector3f(0.2f, 0.75f, 0.2f) : new Vector3f(0.8f, 0.15f, 0.15f)
+        );
+    }
+
+    private static void drawSelectedExclusion(MMState state, EntityPlayer player, float partialTicks) {
+        if (isRegionInOtherDimension(state, player)) return;
+
+        GL11.glDisable(GL11.GL_DEPTH_TEST);
+
+        BoxRenderer.INSTANCE.start(partialTicks);
+        drawExclusion(selectedExclusion);
+        BoxRenderer.INSTANCE.finish();
+
+        GL11.glEnable(GL11.GL_DEPTH_TEST);
     }
 
     /** Computes the preview blocks. */

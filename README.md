@@ -134,7 +134,7 @@ The other shapes with more than two coordinates work like this:
 
 Pyramids and polygon tubes can have 3 to 64 sides and can be rotated in 90 degree steps. Both settings are in the edit transform screen.
 
-The exchange, moving, and copying modes can leave out parts of the marked region. To do that, mark the region first, then use 'Exclusions' in the radial menu. 'Add Exclusion' marks an area that the tool will leave alone (shown in red), and 'Add Inclusion' marks an area that it will use again (shown in green). Where areas overlap, the newest one counts. The areas move along with the region, and marking a new region removes them.
+The exchange, moving, and copying modes can leave out parts of the marked region. To do that, mark the region first, then use 'Exclusions' in the radial menu. 'Add Exclusion' marks an area that the tool will leave alone (shown in red), and 'Add Inclusion' marks an area that it will use again (shown in green). Where areas overlap, the newest one counts. 'Edit Areas' opens a screen that can move, resize and remove each of them; it starts with the area you are looking at. The areas move along with the region, and marking a new region removes them.
 
 To start building, the player has to hold shift + right click for 10 ticks (as a precaution, since there isn't an undo button). After that, the tool will place blocks in several batches. The amount placed and the interval between batches depends on the tool's tier. The tool will play a sound wherever it places or removes blocks; it won't spam several sounds in one, it'll calculate the centre point before playing anything.
 

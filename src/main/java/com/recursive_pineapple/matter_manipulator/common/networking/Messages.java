@@ -287,6 +287,22 @@ public enum Messages {
         if (exclusions != null && !exclusions.isEmpty()) exclusions.remove(exclusions.size() - 1);
     }))),
     ClearExclusions(server(simple((player, stack, manipulator, state) -> { state.config.exclusions = null; }))),
+    SelectExclusion(server(intPacket((player, stack, manipulator, state, index) -> {
+        state.config.selectedExclusionIndex = index;
+    }))),
+    SetExclusionA(server(locationPacket((player, stack, manipulator, state, location) -> {
+        Exclusion exclusion = state.config.getSelectedExclusion();
+
+        if (exclusion != null) exclusion.a = location;
+    }))),
+    SetExclusionB(server(locationPacket((player, stack, manipulator, state, location) -> {
+        Exclusion exclusion = state.config.getSelectedExclusion();
+
+        if (exclusion != null) exclusion.b = location;
+    }))),
+    RemoveExclusion(server(simple((player, stack, manipulator, state) -> {
+        if (state.config.getSelectedExclusion() != null) state.config.exclusions.remove(state.config.selectedExclusionIndex);
+    }))),
     GetRequiredItems(server(intPacket((player, stack, manipulator, state, value) -> {
         if (state.config.placeMode != PlaceMode.COPYING) { return; }
 

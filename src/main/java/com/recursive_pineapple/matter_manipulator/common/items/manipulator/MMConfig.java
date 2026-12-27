@@ -55,6 +55,8 @@ public class MMConfig {
     public List<Exclusion> exclusions;
     /** The first corner of the area that is being marked */
     public Vector3i exclusionCorner;
+    /** Not in hashCode, because the hash decides how block mixes are spread */
+    public int selectedExclusionIndex;
 
     /** These blocks are what gets removed when exchanging */
     public WeightedSpecList replaceWhitelist = new WeightedSpecList(BlockSpec.air());
@@ -122,6 +124,13 @@ public class MMConfig {
         }
 
         return false;
+    }
+
+    @Nullable
+    public Exclusion getSelectedExclusion() {
+        boolean exists = exclusions != null && selectedExclusionIndex >= 0 && selectedExclusionIndex < exclusions.size();
+
+        return exists ? exclusions.get(selectedExclusionIndex) : null;
     }
 
     public static class VoxelAABB {
