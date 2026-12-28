@@ -473,6 +473,11 @@ public class MTEMMUplinkMEHatch extends MTEHatch implements IGridProxyable, IPow
     }
 
     @Override
+    public boolean isFakeCraftingMode() {
+        return true;
+    }
+
+    @Override
     public void provideCrafting(ICraftingProviderHelper craftingTracker) {
         for (ManipulatorRequest request : manualRequests) {
             try {
