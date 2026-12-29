@@ -7,6 +7,7 @@ import net.minecraft.inventory.Slot;
 import net.minecraft.item.ItemStack;
 import org.lwjgl.input.Keyboard;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.gen.Invoker;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -24,10 +25,17 @@ import com.recursive_pineapple.matter_manipulator.common.utils.Mods;
 @Mixin(GuiContainer.class)
 public abstract class MixinGuiContainer_PickBlock {
 
-    // Middle Click on an item with the MM picked up switches to that block.
+    @Shadow
+    private Slot theSlot;
+
+    @Shadow
+    private boolean field_146995_H;
+
+    // Pick-block click on an item with the MM picked up switches to that block.
     @Inject(method = "mouseClicked(III)V", at = @At("HEAD"), cancellable = true)
     private void mm$onMouseClicked(int mouseX, int mouseY, int mouseButton, CallbackInfo ci) {
-        if (mouseButton != 2) {
+        final int pickBlockKeyCode = Minecraft.getMinecraft().gameSettings.keyBindPickBlock.getKeyCode();
+        if (!ItemMatterManipulator.EventHandler.isGuiPickBlockMouseButton(mouseButton, pickBlockKeyCode)) {
             return;
         }
 
@@ -42,14 +50,46 @@ public abstract class MixinGuiContainer_PickBlock {
         }
 
         ci.cancel();
+        this.field_146995_H = true;
 
-        ItemStack hoveredStack = null;
-        // get the hovered stack from the active container
+        Slot hoveredSlot = null;
         try {
-            // try regular container
-            Slot hoveredSlot = mm$invokeGetSlotAtPosition(mouseX, mouseY);
+            hoveredSlot = mm$invokeGetSlotAtPosition(mouseX, mouseY);
+        } catch (Exception e) {
+            MMMod.LOG.error("Error while resolving hovered slot in GUI", e);
+        }
+        mm$handleGuiPickBlock(player, cursorStack, hoveredSlot);
+    }
 
-            // get the stack
+    // Pick-block key press on an item with the MM picked up switches to that block.
+    @Inject(method = "keyTyped(CI)V", at = @At("HEAD"), cancellable = true)
+    private void mm$onKeyTyped(char typedChar, int keyCode, CallbackInfo ci) {
+        final int pickBlockKeyCode = Minecraft.getMinecraft().gameSettings.keyBindPickBlock.getKeyCode();
+        if (!ItemMatterManipulator.EventHandler.isGuiPickBlockKey(keyCode, pickBlockKeyCode)) {
+            return;
+        }
+
+        EntityPlayer player = Minecraft.getMinecraft().thePlayer;
+        if (player == null) {
+            return;
+        }
+
+        ItemStack cursorStack = player.inventory.getItemStack();
+        if (cursorStack == null || !(cursorStack.getItem() instanceof ItemMatterManipulator)) {
+            return;
+        }
+
+        ci.cancel();
+        if (Keyboard.isRepeatEvent()) {
+            return;
+        }
+
+        mm$handleGuiPickBlock(player, cursorStack, this.theSlot);
+    }
+
+    private void mm$handleGuiPickBlock(EntityPlayer player, ItemStack cursorStack, Slot hoveredSlot) {
+        ItemStack hoveredStack = null;
+        try {
             if (hoveredSlot != null) {
                 hoveredStack = hoveredSlot.getStack();
             }
@@ -59,16 +99,20 @@ public abstract class MixinGuiContainer_PickBlock {
                 hoveredStack = GuiContainerManager.getStackMouseOver((GuiContainer) (Object) this);
             }
         } catch (Exception e) {
-            MMMod.LOG.error("Error while handling middle click in GUI", e);
+            MMMod.LOG.error("Error while handling pick block in GUI", e);
         }
         final boolean isSneak = Keyboard.isKeyDown(Minecraft.getMinecraft().gameSettings.keyBindSneak.getKeyCode());
+        // in creative, the cursor item stack is gone so we send the server the stack just so it can forward the notification
+        final ItemStack creativeCursorCopy = player.capabilities.isCreativeMode ? cursorStack.copy() : null;
 
         // call onMMBPressed on the client and the server
         MMState state = ItemMatterManipulator.getState(cursorStack);
         ItemMatterManipulator.onMMBPressedInGUI(player, cursorStack, state, isSneak, hoveredStack);
         ItemMatterManipulator.setState(cursorStack, state);
 
-        Messages.MMBPressedInGUI.sendToServer(new Messages.CursorItemStackData(hoveredStack, isSneak));
+        Messages.MMBPressedInGUI.sendToServer(
+            new Messages.CursorItemStackData(hoveredStack, isSneak, creativeCursorCopy)
+        );
     }
 
     @Invoker("getSlotAtPosition")
