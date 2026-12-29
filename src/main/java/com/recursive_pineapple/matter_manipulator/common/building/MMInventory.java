@@ -8,6 +8,7 @@ import static com.recursive_pineapple.matter_manipulator.common.utils.Mods.GregT
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
@@ -555,7 +556,7 @@ public class MMInventory implements IPseudoInventory {
             // spotless:off
             List<IAEItemStack> matches = fuzzy ?
                 ImmutableList.copyOf(state.itemStorage.getStorageList().findFuzzy(aeReq, FuzzyMode.IGNORE_ALL)) :
-                Arrays.asList(state.itemStorage.getStorageList().findPrecise(aeReq));
+                Collections.singletonList(aeReq);
             // spotless:on
 
             if (!fuzzy && Mods.OpenComputers.isModLoaded() && MicrocontrollerCompat.isMicrocontroller(req.getItemStack())) {
