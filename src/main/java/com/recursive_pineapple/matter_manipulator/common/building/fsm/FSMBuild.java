@@ -495,6 +495,17 @@ public class FSMBuild extends FSM<FSMBuild.State, FSMBuild> {
         PendingBlock first = toPlace.getFirst();
         if (!first.needsSupport()) placeUnsupported = false;
 
+        int affordable = buildable.affordablePlacements(stack, world, toPlace);
+        if (affordable < toPlace.size()) {
+            sendErrorToPlayer(player, "mm.info.error.out_of_eu");
+            while (toPlace.size() > affordable) {
+                PendingBlock pending = toPlace.removeLast();
+                visited.remove(CoordinatePacker.pack(pending.x, pending.y, pending.z));
+                pendingBlocks.addFirst(pending);
+            }
+            toPlaceAmount = affordable;
+            if (affordable == 0) return true;
+        }
         perBlock = first.getStack();
 
         // if the block we're placing isn't free (ae cable busses) we need to consume it
@@ -587,7 +598,7 @@ public class FSMBuild extends FSM<FSMBuild.State, FSMBuild> {
         }
 
         try {
-            if (!buildable.tryConsumePlacementPower(stack, world, pending, existing)) {
+            if (!buildable.tryConsumePlacementPower(stack, buildable.placementCost(world, pending))) {
                 sendErrorToPlayer(player, "mm.info.error.out_of_eu");
                 toPlace.addFirst(pending);
                 placeOperation = toPlaceAmount;
@@ -929,6 +940,25 @@ public class FSMBuild extends FSM<FSMBuild.State, FSMBuild> {
         @Override
         public MMConfig getConfig() {
             return manipulatorState.config;
+        }
+
+        @Override
+        public boolean canEditNetworkMember(TileEntity tile) {
+            return buildable.canEditNetworkMember(tile);
+        }
+
+        @Override
+        public void missingComponents() {
+            if (buildable.retryComponents(pendingBlock, pendingBlocks)) {
+                visited.remove(CoordinatePacker.pack(getX(), getY(), getZ()));
+            } else {
+                IBlockApplyContext.super.missingComponents();
+            }
+        }
+
+        @Override
+        public void madeProgress() {
+            buildable.madeProgress();
         }
 
         @Override

@@ -247,13 +247,14 @@ public class PendingBlock extends Location {
      * Whether this block drops without the block it hangs on
      */
     public boolean needsSupport() {
-        return mp != null || InteropConstants.needsSupport(spec);
+        return translocator != null || mp != null || InteropConstants.needsSupport(spec);
     }
 
     /**
      * Whether the block this one hangs on is already there
      */
     public boolean hasSupport(World world) {
+        if (translocator != null) return ((TranslocatorAnalysisResult) translocator).hasSupport(world, x, y, z);
         if (mp != null) return ((MultipartAnalysisResult) mp).hasSupport(world, x, y, z);
 
         return InteropConstants.hasSupport(world, spec, x, y, z);
@@ -379,7 +380,7 @@ public class PendingBlock extends Location {
 
         ITileAnalysisIntegration placement = getPlacementIntegration();
         if (placement == null || placement.reserveForPlacement(context)) return true;
-        context.warn(new ChatComponentTranslation("mm.info.warning.missing_components"));
+        context.missingComponents();
         return false;
     }
 
@@ -458,6 +459,7 @@ public class PendingBlock extends Location {
             }
         }
 
+        if (success) context.madeProgress();
         return success ? ref.didSomething : false;
     }
 

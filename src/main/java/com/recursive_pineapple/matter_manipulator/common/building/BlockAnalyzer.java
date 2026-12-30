@@ -12,6 +12,7 @@ import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.init.Items;
 import net.minecraft.item.ItemStack;
 import net.minecraft.tileentity.TileEntity;
+import net.minecraft.util.ChatComponentTranslation;
 import net.minecraft.util.IChatComponent;
 import net.minecraft.world.World;
 
@@ -149,6 +150,16 @@ public class BlockAnalyzer {
 
         public boolean tryApplyAction(double complexity);
 
+        default boolean canEditNetworkMember(TileEntity tile) {
+            return false;
+        }
+
+        default void missingComponents() {
+            warn(new ChatComponentTranslation("mm.info.warning.missing_components"));
+        }
+
+        default void madeProgress() {}
+
         public void warn(IChatComponent message);
 
         public void error(IChatComponent message);
@@ -163,6 +174,38 @@ public class BlockAnalyzer {
         public int x, y, z;
         public EntityPlayer player;
         public MMConfig config;
+        private AbstractBuildable permissions;
+
+        @Override
+        public boolean canEditNetworkMember(TileEntity tile) {
+            return permissions != null && permissions.canEditNetworkMember(tile);
+        }
+
+        private final List<PendingBlock> retryExisting = new ArrayList<>();
+        private final List<PendingBlock> retryNew = new ArrayList<>();
+        private boolean allowOrdering;
+        private boolean missingComponents;
+
+        void plan(PendingBlock block, boolean existing) {
+            x = block.x;
+            y = block.y;
+            z = block.z;
+            missingComponents = false;
+            if (existing)
+                block.getRequiredItemsForExistingBlock(this);
+            else
+                block.getRequiredItemsForNewBlock(this);
+            if (missingComponents) (existing ? retryExisting : retryNew).add(block);
+        }
+
+        void planPlacements(List<PendingBlock> batch) {
+            for (PendingBlock block : batch) {
+                if (!block.isFree()) tryConsumeItems(block.getStack());
+            }
+            for (PendingBlock block : batch)
+                plan(block, false);
+            batch.clear();
+        }
 
         public Object2LongOpenHashMap<ItemId> requiredItems = new Object2LongOpenHashMap<>();
 
@@ -211,6 +254,15 @@ public class BlockAnalyzer {
 
         @Override
         public boolean tryConsumeAll(List<BigItemStack> requested) {
+            // Builders can retry an unpaid component set after a later tile returns its upgrades.
+            if (!allowOrdering) {
+                for (BigItemStack item : requested) {
+                    if (storedItems.getLong(item.getId()) < item.stackSize) {
+                        missingComponents = true;
+                        return false;
+                    }
+                }
+            }
             return tryConsumeItems(requested, 0).leftBoolean();
         }
 
@@ -357,38 +409,44 @@ public class BlockAnalyzer {
         context.player = player;
         context.world = player.getEntityWorld();
         context.config = state.config;
+        context.allowOrdering = fromScratch;
 
         BlockSpec pooled = new BlockSpec();
 
         List<PendingBlock> ordered = new ArrayList<>(blocks);
         PendingBlock.sortInBuildOrder(ordered);
+        List<PendingBlock> batch = new ArrayList<>();
+        var tier = state.manipulator == null ? null : state.manipulator.tier;
+        if (!fromScratch && tier != null) context.permissions = new AbstractBuildable(player, state, tier);
+        int speed = tier == null ? Integer.MAX_VALUE : tier.placeSpeed;
+        int remaining = speed;
         for (PendingBlock block : ordered) {
-            if (block.isInWorld(context.world)) {
-                boolean isNew = true;
-
-                if (!fromScratch && !context.world.isAirBlock(block.x, block.y, block.z)) {
-                    BlockSpec.fromBlock(pooled, context.world, block.x, block.y, block.z);
-
-                    if (pooled.isEquivalent(block.spec)) {
-                        isNew = false;
-                    }
-                }
-
-                if (isNew && !block.isFree()) {
-                    context.tryConsumeItems(block.getStack());
-                }
-
-                context.x = block.x;
-                context.y = block.y;
-                context.z = block.z;
-
-                if (isNew) {
-                    block.getRequiredItemsForNewBlock(context);
-                } else {
-                    block.getRequiredItemsForExistingBlock(context);
-                }
+            if (!block.isInWorld(context.world)) continue;
+            if (
+                !fromScratch && (tier != null && !AbstractBuildable.inRange(player, tier, block.x, block.y, block.z) ||
+                    !context.world.blockExists(block.x, block.y, block.z))
+            ) continue;
+            if (remaining == 0 || !batch.isEmpty() && !block.canBatchWith(batch.get(0))) {
+                context.planPlacements(batch);
+                remaining = speed;
+            }
+            remaining--;
+            // Builders configure existing tiles while collecting the batch, before withdrawing placement items.
+            if (
+                !fromScratch && !context.world.isAirBlock(block.x, block.y, block.z) &&
+                    BlockSpec.fromBlock(pooled, context.world, block.x, block.y, block.z).isEquivalent(block.spec)
+            ) {
+                context.plan(block, true);
+            } else {
+                batch.add(block);
             }
         }
+        context.planPlacements(batch);
+        context.allowOrdering = true;
+        for (PendingBlock block : context.retryExisting)
+            context.plan(block, true);
+        for (PendingBlock block : context.retryNew)
+            context.plan(block, false);
 
         RequiredItemAnalysis analysis = new RequiredItemAnalysis();
         analysis.requiredItems = context.requiredItems;

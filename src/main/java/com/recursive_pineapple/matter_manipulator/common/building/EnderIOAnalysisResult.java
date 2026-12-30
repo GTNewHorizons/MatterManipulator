@@ -190,17 +190,26 @@ public class EnderIOAnalysisResult implements ITileAnalysisIntegration {
 
     @Override
     public boolean apply(IBlockApplyContext context) {
+        return configure(context, false);
+    }
+
+    @Override
+    public boolean getRequiredItemsForExistingBlock(IBlockApplyContext context) {
+        return configure(context, true);
+    }
+
+    private boolean configure(IBlockApplyContext context, boolean planning) {
         if (!(context.getTileEntity() instanceof IConduitBundle bundle)) return false;
         if (equals(analyze(bundle.getEntity()))) {
+            if (planning) return true;
             reserved = null;
             prepared = null;
             return true;
         }
 
         List<IConduit> originals = new ArrayList<>(bundle.getConduits());
-        List<IConduit> replacements = prepared == null ? createReplacements(context, bundle) : prepared;
+        List<IConduit> replacements = planning || prepared == null ? createReplacements(context, bundle) : prepared;
         if (replacements == null) return false;
-        ItemStack paintedFacade = facade == null ? null : facade.toStack();
         Map<IConduit, LiquidConduit> liquidUpdates = new HashMap<>();
         for (int i = 0; i < replacements.size(); i++) {
             IConduit replacement = replacements.get(i);
@@ -209,7 +218,7 @@ public class EnderIOAnalysisResult implements ITileAnalysisIntegration {
                 old instanceof LiquidConduit liquid && replacement instanceof LiquidConduit target &&
                     canKeepLiquidConnections(bundle, liquid, target, conduits.get(i).settings.getInteger(DISCONNECTED_FACES))
             ) {
-                if (!canApplyBasicLiquidLock(liquid, target)) return bufferConflict(context);
+                if (!canApplyBasicLiquidLock(context, liquid, target)) return bufferConflict(context);
                 liquidUpdates.put(target, liquid);
                 originals.remove(old);
             }
@@ -231,10 +240,13 @@ public class EnderIOAnalysisResult implements ITileAnalysisIntegration {
             }
         }
 
-        if (reserved == null && !context.tryReplaceItems(getRequiredItems(), getInstalledItems(bundle), EnderIOAnalysisResult::paymentItem)) {
-            context.warn(new ChatComponentTranslation("mm.info.warning.missing_components"));
+        if ((planning || reserved == null) && !context.tryReplaceItems(getRequiredItems(), getInstalledItems(bundle), EnderIOAnalysisResult::paymentItem)) {
+            if (!planning) context.missingComponents();
             return false;
         }
+        if (planning) return true;
+
+        ItemStack paintedFacade = facade == null ? null : facade.toStack();
         for (IConduit original : originals)
             bundle.removeConduit(original);
         for (int i = 0; i < replacements.size(); i++) {
@@ -377,10 +389,18 @@ public class EnderIOAnalysisResult implements ITileAnalysisIntegration {
         return true;
     }
 
-    static boolean canApplyBasicLiquidLock(LiquidConduit existing, LiquidConduit target) {
+    static boolean canApplyBasicLiquidLock(IBlockApplyContext context, LiquidConduit existing, LiquidConduit target) {
         FluidStack lockedType = target.isFluidTypeLocked() ? target.getTank().getFluid() : null;
         var network = existing.getTankNetwork();
-        if (network != null) { return lockedType == null || lockedType.isFluidEqual(network.getFluidType()) || network.getTotalVolume() == 0; }
+        if (network != null) {
+            boolean changeType = lockedType != null && !lockedType.isFluidEqual(network.getFluidType());
+            if (changeType && network.getTotalVolume() != 0) return false;
+            if (!changeType && existing.isFluidTypeLocked() == target.isFluidTypeLocked()) return true;
+            for (AbstractTankConduit member : network.getConduits()) {
+                if (member.getBundle() == null || !context.canEditNetworkMember(member.getBundle().getEntity())) return false;
+            }
+            return true;
+        }
         boolean changesType = lockedType != null && !lockedType.isFluidEqual(existing.getFluidType());
         // Connected tanks may still be waiting for Ender IO to form their network.
         if (!existing.getConduitConnections().isEmpty()) { return !changesType && existing.isFluidTypeLocked() == target.isFluidTypeLocked(); }
@@ -394,9 +414,7 @@ public class EnderIOAnalysisResult implements ITileAnalysisIntegration {
         if (network != null) {
             // A live network needs a typed tank even on conduits currently holding zero fluid.
             if (lockedType != null && !lockedType.isFluidEqual(network.getFluidType())) network.setFluidType(lockedType);
-            if (locked || network.getConduits().stream().anyMatch(AbstractTankConduit::isFluidTypeLocked)) {
-                network.setFluidTypeLocked(locked);
-            }
+            if (existing.isFluidTypeLocked() != locked) network.setFluidTypeLocked(locked);
         } else if (existing.isFluidTypeLocked() != locked || (lockedType != null && !lockedType.isFluidEqual(existing.getFluidType()))) {
             NBTTagCompound settings = snapshot(existing);
             settings.setBoolean("fluidLocked", locked);
@@ -464,12 +482,6 @@ public class EnderIOAnalysisResult implements ITileAnalysisIntegration {
     private static void restoreConnectionMode(IConduit conduit, ForgeDirection side, ConnectionMode mode) {
         // OC tries to disconnect its nodes on DISABLED, even before its new network has a node.
         if (conduit.getConnectionMode(side) != mode) conduit.setConnectionMode(side, mode);
-    }
-
-    @Override
-    public boolean getRequiredItemsForExistingBlock(IBlockApplyContext context) {
-        return context.getTileEntity() instanceof IConduitBundle bundle &&
-            context.tryReplaceItems(getRequiredItems(), getInstalledItems(bundle), EnderIOAnalysisResult::paymentItem);
     }
 
     @Override

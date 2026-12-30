@@ -97,7 +97,9 @@ public class TranslocatorAnalysisResult implements ITileAnalysisIntegration {
             int rate = desired[side];
             if (rate == 0 || unchanged[side] || reusePump(available, rate)) continue;
             ItemStack pump = getPump(rate);
-            if (pump != null && ctx.tryReplaceItems(Collections.singletonList(pump), Collections.emptyList())) continue;
+            if (
+                pump != null && (planning ? ctx.tryConsumeItems(pump) : ctx.tryReplaceItems(Collections.singletonList(pump), Collections.emptyList()))
+            ) continue;
 
             desired[side] = 0;
             if (!planning) {
@@ -132,7 +134,7 @@ public class TranslocatorAnalysisResult implements ITileAnalysisIntegration {
         }
     }
 
-    private static ItemStack getPump(int rate) {
+    static ItemStack getPump(int rate) {
         if (rate == 0 || !Boolean.TRUE.equals(Translocator.isGT5uNHLoaded) || GTCompat.pumpCoverRates == null) return null;
         return GTCompat.getItem(rate);
     }
@@ -156,7 +158,7 @@ public class TranslocatorAnalysisResult implements ITileAnalysisIntegration {
         }
         TileTranslocator replacement = createTile(ctx);
         if (!reserved && !ctx.tryReplaceItems(getRequiredItems(), getDrops(existing))) {
-            ctx.warn(new ChatComponentTranslation("mm.info.warning.missing_components"));
+            ctx.missingComponents();
             return false;
         }
         if (liquid) installPumps(ctx, (TileLiquidTranslocator) existing, (TileLiquidTranslocator) replacement);
@@ -197,6 +199,7 @@ public class TranslocatorAnalysisResult implements ITileAnalysisIntegration {
         if (
             !(ctx.getTileEntity() instanceof TileTranslocator existing) ||
                 liquid != (existing instanceof TileLiquidTranslocator) ||
+                !hasSupport(ctx.getWorld(), ctx.getX(), ctx.getY(), ctx.getZ()) ||
                 !ctx.tryReplaceItems(getRequiredItems(), getDrops(existing))
         ) return false;
         if (liquid) updatePumps(ctx, (TileLiquidTranslocator) existing, getDesiredPumpRates(), true);

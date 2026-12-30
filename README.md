@@ -41,13 +41,15 @@ The third mode allows you to replace large swaths of blocks, like the equal trad
 
 The fourth mode allows you to move a section of blocks from one area to another. It can move anything that can be broken, since it effectively just saves the tile entity and loads it in another location. The code for this was taken from blood magic's teleposers.
 
-The fifth mode allows you to copy + paste areas of machines. Currently, it only supports basic blocks, GT machines, and AE machines. It's possible to add more integrations, but I didn't think it was worth the effort. I'll take contributions if anyone wants to add support for a mod. Additionally, you can rotate, flip, or stack the copied blocks. You can edit the stack size by either clicking 'Edit Stack' then clicking 'Mark', or you can edit it in the edit transform screen.
+The fifth mode lets you copy and paste areas containing basic blocks, GT and AE machines, Ender IO conduit bundles, and item and fluid Translocators. Changing a live fluid network's type or lock requires permission and tool range for every member. You can rotate, flip, or stack the copied blocks. You can edit the stack size by either clicking 'Edit Stack' then clicking 'Mark', or you can edit it in the edit transform screen.
 
 The final mode (although this is more of a global setting), is the remove mode. This will let you configure which existing blocks should be removed, if any. You can remove no blocks, replaceable blocks only (grass, leaves, etc), or all blocks.
 
 ## Block Placing & Removing
 
 This tool will try to replicate blocks as accurately as possible. It does this by analyzing the block's item and metadata along with its tile entity. Only Moving mode transfers whole tile NBT, and it does not save it to a copy. Copying saves supported settings and accounts for required items separately.
+
+When moving item or fluid Translocators, include their supporting inventories or tanks in the selection. Each attachment moves with its support and keeps its upgrades. If a support is outside the selection, its counterpart must already exist at the destination.
 
 If a block has subtypes, it will save its metadata as is and try to find an item with that meta when placing it. If a block doesn't have subtypes, minecraft will reset its metadata when broken, which means the tool can set its metadata to whatever it was when analyzed without changing the block.
 

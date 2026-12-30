@@ -277,12 +277,17 @@ public class PendingBuild extends AbstractBuildable implements IBuildable {
         PendingBlock first = toPlace.get(0);
         if (!first.needsSupport()) placeUnsupported = false;
 
+        int affordable = affordablePlacements(stack, world, toPlace);
+        if (affordable < toPlace.size()) {
+            sendErrorToPlayer(player, "mm.info.error.out_of_eu");
+            requeueFront(toPlace, affordable);
+        }
         ItemStack perBlock = first.getStack();
         long total = 0;
         BigItemStack extracted = null;
 
         // if the block we're placing isn't free (ae cable busses) we need to consume it
-        if (!first.isFree()) {
+        if (affordable > 0 && !first.isFree()) {
             total = toPlace.size() * (long) perBlock.stackSize;
             extracted = MMItemConsumer.consume(applyContext, BigItemStack.create(perBlock).setStackSize(total));
 
@@ -354,8 +359,9 @@ public class PendingBuild extends AbstractBuildable implements IBuildable {
             }
 
             try {
-                if (!tryConsumePlacementPower(stack, world, pending, existing)) {
+                if (!tryConsumePlacementPower(stack, placementCost(world, pending))) {
                     sendErrorToPlayer(player, "mm.info.error.out_of_eu");
+                    requeueFront(toPlace, i);
                     break;
                 }
 
@@ -437,7 +443,7 @@ public class PendingBuild extends AbstractBuildable implements IBuildable {
                 player,
                 "mm.info.warning.of_item",
                 first.getDisplayNameChat(),
-                total - (toPlace.size() - i) * perBlock.stackSize
+                (toPlace.size() - i) * perBlock.stackSize
             );
         }
 
@@ -445,11 +451,11 @@ public class PendingBuild extends AbstractBuildable implements IBuildable {
             player,
             "mm.info.placed_remaining",
             i - skipped,
-            pendingBlocks.size()
+            pendingBlocks.size() + toPlace.size() - i
         );
 
-        if (extracted != null && extracted.stackSize >= perBlock.stackSize) {
-            long expectedLeftover = (long) (toPlace.size() - i + skipped) * perBlock.stackSize;
+        if (extracted != null && extracted.stackSize > 0) {
+            long expectedLeftover = (long) (affordable - i + skipped) * perBlock.stackSize;
             if (extracted.stackSize > expectedLeftover) {
                 MMMod.LOG.error(
                     "Didn't consume enough items! " + perBlock
@@ -473,6 +479,14 @@ public class PendingBuild extends AbstractBuildable implements IBuildable {
 
         actuallyGivePlayerStuff();
         playSounds();
+    }
+
+    private void requeueFront(List<PendingBlock> batch, int start) {
+        while (batch.size() > start) {
+            PendingBlock pending = batch.remove(batch.size() - 1);
+            visited.remove(CoordinatePacker.pack(pending.x, pending.y, pending.z));
+            pendingBlocks.addFirst(pending);
+        }
     }
 
     private void filterAirToAir(World world) {
@@ -735,6 +749,25 @@ public class PendingBuild extends AbstractBuildable implements IBuildable {
         @Override
         public MMConfig getConfig() {
             return manipulatorState.config;
+        }
+
+        @Override
+        public boolean canEditNetworkMember(TileEntity tile) {
+            return PendingBuild.this.canEditNetworkMember(tile);
+        }
+
+        @Override
+        public void missingComponents() {
+            if (retryComponents(pendingBlock, pendingBlocks)) {
+                visited.remove(CoordinatePacker.pack(getX(), getY(), getZ()));
+            } else {
+                IBlockApplyContext.super.missingComponents();
+            }
+        }
+
+        @Override
+        public void madeProgress() {
+            PendingBuild.this.madeProgress();
         }
 
         @Override
