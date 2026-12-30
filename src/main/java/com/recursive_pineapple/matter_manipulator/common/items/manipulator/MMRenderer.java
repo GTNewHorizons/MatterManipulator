@@ -212,18 +212,12 @@ public class MMRenderer {
     private static void renderGeom(RenderWorldLastEvent event, EntityPlayer player, MMState state, ItemMatterManipulator manipulator) {
         Vector3i lookingAt = MMUtils.getLookingAtLocation(player);
 
-        Location coordA = state.config.getCoordA(player.worldObj, lookingAt);
-        Location coordB = state.config.getCoordB(player.worldObj, lookingAt);
-        Location coordC = state.config.getCoordC(player.worldObj, lookingAt);
-        Location coordD = state.config.getCoordD(player.worldObj, lookingAt);
+        ItemMatterManipulator.moveCoords(state, player.worldObj, lookingAt);
 
-        if (state.config.placeMode == PlaceMode.CABLES) ItemMatterManipulator.moveCableCornersWithCoordA(state, coordA);
-        ItemMatterManipulator.moveExclusionsWithRegion(state, coordA);
-
-        state.config.coordA = coordA;
-        state.config.coordB = coordB;
-        state.config.coordC = coordC;
-        state.config.coordD = coordD;
+        Location coordA = state.config.coordA;
+        Location coordB = state.config.coordB;
+        Location coordC = state.config.coordC;
+        Location coordD = state.config.coordD;
 
         boolean isAValid = coordA != null && coordA.isInWorld(player.worldObj);
         boolean isBValid = coordB != null && coordB.isInWorld(player.worldObj);
@@ -408,7 +402,7 @@ public class MMRenderer {
     private static void renderRegions(RenderWorldLastEvent event, EntityPlayer player, MMState state, ItemMatterManipulator manipulator) {
         Location sourceA = state.config.coordA;
         Location sourceB = state.config.coordB;
-        Location paste = state.config.coordC;
+        Location paste = state.config.pastePoint;
 
         Vector3i lookingAt = MMUtils.getLookingAtLocation(player);
 
@@ -459,7 +453,7 @@ public class MMRenderer {
 
         state.config.coordA = sourceA;
         state.config.coordB = sourceB;
-        state.config.coordC = paste;
+        state.config.pastePoint = paste;
 
         boolean isSourceAValid = sourceA != null && sourceA.isInWorld(player.worldObj);
         boolean isSourceBValid = sourceB != null && sourceB.isInWorld(player.worldObj);

@@ -111,7 +111,7 @@ public class FSMAnalysisAnalyzer extends FSM<FSMAnalysisAnalyzer.State, FSMAnaly
     @FSM.Transition(from = State.NAMES.CHECK_VALIDITY, to = State.NAMES.FINISH)
     protected boolean invalidCoordinates() {
         Location coordA = state.config.coordA;
-        return !Location.areCompatible(coordA, state.config.coordB, state.config.coordC) || !coordA.isInWorld(world);
+        return !Location.areCompatible(coordA, state.config.coordB, state.config.pastePoint) || !coordA.isInWorld(world);
     }
 
     @FSM.Transition(from = State.NAMES.CHECK_VALIDITY, to = State.NAMES.INIT_REGION)
@@ -166,11 +166,11 @@ public class FSMAnalysisAnalyzer extends FSM<FSMAnalysisAnalyzer.State, FSMAnaly
 
     @FSM.Event(State.NAMES.NON_COPY)
     protected boolean applyDestinationOffset() {
-        Location coordC = state.config.coordC;
+        Location pastePoint = state.config.pastePoint;
         blocks.forEach(block -> {
-            block.x += coordC.x;
-            block.y += coordC.y;
-            block.z += coordC.z;
+            block.x += pastePoint.x;
+            block.y += pastePoint.y;
+            block.z += pastePoint.z;
         });
         return true;
     }
@@ -218,10 +218,10 @@ public class FSMAnalysisAnalyzer extends FSM<FSMAnalysisAnalyzer.State, FSMAnaly
             block.transform(transform);
         }
 
-        Location coordC = state.config.coordC;
-        block.x += coordC.x;
-        block.y += coordC.y;
-        block.z += coordC.z;
+        Location pastePoint = state.config.pastePoint;
+        block.x += pastePoint.x;
+        block.y += pastePoint.y;
+        block.z += pastePoint.z;
 
         return true;
     }

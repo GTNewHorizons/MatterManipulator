@@ -181,7 +181,7 @@ public class MMState {
         return copy;
     }
 
-    private static final int LASTEST_JSON_VERSION = 3;
+    private static final int LASTEST_JSON_VERSION = 4;
     private static final int LASTEST_DATA_VERSION = 0;
 
     private static void migrateJson(JsonObject obj) {
@@ -228,6 +228,14 @@ public class MMState {
             }
 
             version = 3;
+        }
+
+        if (version == 3) {
+            if (obj.get("config") instanceof JsonObject config && config.has("coordC")) {
+                config.add("pastePoint", config.remove("coordC"));
+            }
+
+            version = 4;
         }
 
         obj.addProperty("jv", version);
@@ -430,9 +438,9 @@ public class MMState {
     private List<PendingBlock> getAnalysis(World world, DistanceFilter filter) {
         Location coordA = config.coordA;
         Location coordB = config.coordB;
-        Location coordC = config.coordC;
+        Location pastePoint = config.pastePoint;
 
-        if (!Location.areCompatible(coordA, coordB, coordC) || !coordA.isInWorld(world)) { return new ArrayList<>(); }
+        if (!Location.areCompatible(coordA, coordB, pastePoint) || !coordA.isInWorld(world)) { return new ArrayList<>(); }
 
         Transform t = config.placeMode == PlaceMode.COPYING ? getTransform() : null;
 
@@ -448,12 +456,12 @@ public class MMState {
                 dest.set(voxel).sub(coordA.x, coordA.y, coordA.z);
                 if (t != null) t.apply(dest);
 
-                return filter.keep(dest.x + coordC.x, dest.y + coordC.y, dest.z + coordC.z);
+                return filter.keep(dest.x + pastePoint.x, dest.y + pastePoint.y, dest.z + pastePoint.z);
             });
 
             int r = filter.maxDistance;
-            Vector3i c1 = toSource(filter.x - r - coordC.x, filter.y - r - coordC.y, filter.z - r - coordC.z, t);
-            Vector3i c2 = toSource(filter.x + r - coordC.x, filter.y + r - coordC.y, filter.z + r - coordC.z, t);
+            Vector3i c1 = toSource(filter.x - r - pastePoint.x, filter.y - r - pastePoint.y, filter.z - r - pastePoint.z, t);
+            Vector3i c2 = toSource(filter.x + r - pastePoint.x, filter.y + r - pastePoint.y, filter.z + r - pastePoint.z, t);
 
             clipMin = new Vector3i(c1).min(c2)
                 .add(coordA.x, coordA.y, coordA.z)
@@ -490,9 +498,9 @@ public class MMState {
 
             // offset to the correct location (needs to be after rotating)
             for (PendingBlock block : analysis.blocks) {
-                block.x += coordC.x;
-                block.y += coordC.y;
-                block.z += coordC.z;
+                block.x += pastePoint.x;
+                block.y += pastePoint.y;
+                block.z += pastePoint.z;
             }
 
             // copy the blocks (arraying)
@@ -515,12 +523,12 @@ public class MMState {
                         copy.add(dup);
                     }
 
-                    if (AppliedEnergistics2.isModLoaded()) giveCopiedP2PInputsNewFrequencies(copy, coordC, d);
+                    if (AppliedEnergistics2.isModLoaded()) giveCopiedP2PInputsNewFrequencies(copy, pastePoint, d);
 
                     analysis.blocks.addAll(copy);
                 });
             } else if (AppliedEnergistics2.isModLoaded()) {
-                giveCopiedP2PInputsNewFrequencies(analysis.blocks, coordC, new Vector3i());
+                giveCopiedP2PInputsNewFrequencies(analysis.blocks, pastePoint, new Vector3i());
             }
 
             analysis.deltas = t.apply(analysis.deltas);
@@ -528,9 +536,9 @@ public class MMState {
             t.uncacheRotation();
         } else {
             for (PendingBlock block : analysis.blocks) {
-                block.x += coordC.x;
-                block.y += coordC.y;
-                block.z += coordC.z;
+                block.x += pastePoint.x;
+                block.y += pastePoint.y;
+                block.z += pastePoint.z;
             }
         }
 

@@ -423,7 +423,7 @@ public class PendingMove extends AbstractBuildable implements IBuildable {
 
         Location startA = state.config.coordA;
         Location startB = state.config.coordB;
-        Location dest = state.config.coordC;
+        Location dest = state.config.pastePoint;
 
         MMConfig.VoxelAABB cut = new MMConfig.VoxelAABB(startA.toVec(), startB.toVec());
         MMConfig.VoxelAABB paste = cut.clone().moveOrigin(dest.toVec());

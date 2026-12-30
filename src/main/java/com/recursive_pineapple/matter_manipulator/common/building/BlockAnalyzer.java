@@ -39,7 +39,7 @@ public class BlockAnalyzer {
     /**
      * Analyzes a region.
      * The returned PendingBlocks are relative to zero.
-     * The calling code must add another location (for example coord C) to get the real positions.
+     * The calling code must add another location (for example the paste point) to get the real positions.
      *
      * @Deprecated See {@link FSMRegionAnalyzer}
      */

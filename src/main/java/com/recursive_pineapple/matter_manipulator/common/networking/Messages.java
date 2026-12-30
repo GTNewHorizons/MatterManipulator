@@ -127,7 +127,6 @@ public enum Messages {
     }))),
     SetC(server(locationPacket((player, stack, manipulator, state, location) -> {
         state.config.coordC = new Location(player.worldObj, location);
-        state.config.cableCorners = null;
     }))),
     MoveC(server(simple((player, stack, manipulator, state) -> {
         state.config.action = PendingAction.MOVING_COORDS;
@@ -139,25 +138,17 @@ public enum Messages {
     SetD(server(locationPacket((player, stack, manipulator, state, location) -> {
         state.config.coordD = new Location(player.worldObj, location);
     }))),
+    SetPaste(server(locationPacket((player, stack, manipulator, state, location) -> {
+        state.config.pastePoint = new Location(player.worldObj, location);
+    }))),
     SwapRegion(server(simple((player, stack, manipulator, state) -> {
         Location coordA = state.config.coordA;
-        Location coordB = state.config.coordB;
-        Location coordC = state.config.coordC;
+        Location pastePoint = state.config.pastePoint;
 
-        if (coordA == null || coordB == null || coordC == null) return;
+        if (coordA == null || state.config.coordB == null || pastePoint == null) return;
 
-        ItemMatterManipulator.moveExclusions(state, coordC.toVec().sub(coordA.toVec()));
-
-        Vector3i newCoordBVector = new Vector3i(
-            coordC.x + coordB.x - coordA.x,
-            coordC.y + coordB.y - coordA.y,
-            coordC.z + coordB.z - coordA.z
-        );
-
-        state.config.coordA = coordC;
-        state.config.coordB = new Location(player.worldObj, newCoordBVector);
-        state.config.coordC = coordA;
-        state.config.cableCorners = null;
+        ItemMatterManipulator.moveRegion(state, pastePoint.worldId, pastePoint.toVec().sub(coordA.toVec()));
+        state.config.pastePoint = coordA;
     }))),
     MoveAll(server(simple((player, stack, manipulator, state) -> {
         state.config.action = PendingAction.MOVING_COORDS;
@@ -194,59 +185,19 @@ public enum Messages {
 
     }))),
     MoveHere(server(simple((player, stack, manipulator, state) -> {
-        if (state.config.shape.requiresC()) {
-            if (Location.areCompatible(state.config.coordA, state.config.coordB, state.config.coordC)) {
-                Vector3i offsetB = state.config.coordB.toVec()
-                    .sub(state.config.coordA.toVec());
-                Vector3i offsetC = state.config.coordC.toVec()
-                    .sub(state.config.coordA.toVec());
+        Location coordA = state.config.coordA;
 
-                Vector3i newA = MMUtils.getLookingAtLocation(player);
-                Vector3i newB = new Vector3i(newA).add(offsetB);
-                Vector3i newC = new Vector3i(newA).add(offsetC);
+        if (!Location.areCompatible(coordA, state.config.coordB)) return;
 
-                ItemMatterManipulator.moveCableCorners(state, new Vector3i(newA).sub(state.config.coordA.toVec()));
-                ItemMatterManipulator.moveExclusions(state, new Vector3i(newA).sub(state.config.coordA.toVec()));
+        Vector3i offset = MMUtils.getLookingAtLocation(player)
+            .sub(coordA.toVec());
 
-                if (state.config.coordD != null) {
-                    Vector3i newD = state.config.coordD.toVec()
-                        .sub(state.config.coordA.toVec())
-                        .add(newA);
-                    state.config.coordD = new Location(player.getEntityWorld(), newD);
-                }
-
-                state.config.coordA = new Location(player.getEntityWorld(), newA);
-                state.config.coordB = new Location(player.getEntityWorld(), newB);
-                state.config.coordC = new Location(player.getEntityWorld(), newC);
-            }
-        } else {
-            if (Location.areCompatible(state.config.coordA, state.config.coordB)) {
-                Vector3i offsetB = state.config.coordB.toVec()
-                    .sub(state.config.coordA.toVec());
-
-                Vector3i newA = MMUtils.getLookingAtLocation(player);
-                Vector3i newB = new Vector3i(newA).add(offsetB);
-
-                ItemMatterManipulator.moveCableCorners(state, new Vector3i(newA).sub(state.config.coordA.toVec()));
-                ItemMatterManipulator.moveExclusions(state, new Vector3i(newA).sub(state.config.coordA.toVec()));
-
-                state.config.coordA = new Location(player.getEntityWorld(), newA);
-                state.config.coordB = new Location(player.getEntityWorld(), newB);
-            }
-        }
+        ItemMatterManipulator.moveRegion(state, player.worldObj.provider.dimensionId, offset);
     }))),
     ClearCoords(server(simple((player, stack, manipulator, state) -> {
         state.config.action = null;
-        state.config.coordA = null;
-        state.config.coordB = null;
-        state.config.coordC = null;
-        state.config.coordD = null;
-        state.config.coordAOffset = null;
-        state.config.coordBOffset = null;
-        state.config.coordCOffset = null;
-        state.config.coordDOffset = null;
-        state.config.cableCorners = null;
-        state.config.exclusions = null;
+        ItemMatterManipulator.clearRegion(state);
+        state.config.pastePoint = null;
     }))),
     AddCableCorner(server(locationPacket((player, stack, manipulator, state, location) -> {
         ItemMatterManipulator.addCableCorner(state, location);
@@ -255,11 +206,7 @@ public enum Messages {
         ItemMatterManipulator.removeLastCableCorner(state);
     }))),
     MoveRegion(server(locationPacket((player, stack, manipulator, state, offset) -> {
-        if (state.config.coordA != null) state.config.coordA.offset(offset.x, offset.y, offset.z);
-        if (state.config.coordB != null) state.config.coordB.offset(offset.x, offset.y, offset.z);
-
-        ItemMatterManipulator.moveCableCorners(state, offset);
-        ItemMatterManipulator.moveExclusions(state, offset);
+        ItemMatterManipulator.moveRegion(state, player.worldObj.provider.dimensionId, offset);
     }))),
     ClearTransform(server(simple((player, stack, manipulator, state) -> {
         state.config.transform = new Transform();
@@ -267,19 +214,15 @@ public enum Messages {
     }))),
     MarkCopy(server(simple((player, stack, manipulator, state) -> {
         state.config.action = PendingAction.MARK_COPY_A;
-        state.config.coordA = null;
-        state.config.coordB = null;
-        state.config.exclusions = null;
+        ItemMatterManipulator.clearRegion(state);
     }))),
     MarkCut(server(simple((player, stack, manipulator, state) -> {
         state.config.action = PendingAction.MARK_CUT_A;
-        state.config.coordA = null;
-        state.config.coordB = null;
-        state.config.exclusions = null;
+        ItemMatterManipulator.clearRegion(state);
     }))),
     MarkPaste(server(simple((player, stack, manipulator, state) -> {
         state.config.action = PendingAction.MARK_PASTE;
-        state.config.coordC = null;
+        state.config.pastePoint = null;
     }))),
     RemoveLastExclusion(server(simple((player, stack, manipulator, state) -> {
         List<Exclusion> exclusions = state.config.exclusions;

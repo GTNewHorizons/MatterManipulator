@@ -99,7 +99,7 @@ public class FSMSmartCopyPostAnalyzer extends FSM<FSMSmartCopyPostAnalyzer.State
 
         if (Mods.AppliedEnergistics2.isModLoaded() && block.ae instanceof AEAnalysisResult ae && ae.mAEParts != null) {
             if (mmState.config.p2pInterfaceCopyMode == MMState.P2PInterfaceCopyMode.COPY_PATTERNS) {
-                postP2pInputNewFrequency(ae.mAEParts, copiedP2pInputFrequencies, mmState.config.coordC, spanOffset);
+                postP2pInputNewFrequency(ae.mAEParts, copiedP2pInputFrequencies, mmState.config.pastePoint, spanOffset);
             }
         }
 

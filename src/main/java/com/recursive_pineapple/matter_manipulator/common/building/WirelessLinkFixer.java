@@ -70,9 +70,9 @@ public class WirelessLinkFixer {
 
         Location coordA = state.config.coordA;
         Location coordB = state.config.coordB;
-        Location coordC = state.config.coordC;
+        Location pastePoint = state.config.pastePoint;
 
-        if (!Location.areCompatible(coordA, coordB, coordC)) {
+        if (!Location.areCompatible(coordA, coordB, pastePoint)) {
             MMMod.LOG.debug("[WirelessLink] Skipping: coordinates not compatible");
             return;
         }
@@ -103,7 +103,7 @@ public class WirelessLinkFixer {
                         if (state.config.isExcluded(sx, sy, sz)) continue;
 
                         Vector3i destVec = t.apply(new Vector3i(sx - coordA.x, sy - coordA.y, sz - coordA.z));
-                        destVec.add(coordC.x, coordC.y, coordC.z);
+                        destVec.add(pastePoint.x, pastePoint.y, pastePoint.z);
 
                         long srcPacked = CoordinatePacker.pack(sx, sy, sz);
                         long destPacked = CoordinatePacker.pack(destVec.x, destVec.y, destVec.z);

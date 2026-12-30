@@ -602,7 +602,7 @@ public class ItemMatterManipulator extends Item implements ISpecialElectricItem,
                 addInfoLine(desc, "mm.tooltip.copying.copy_a", state.config.coordA);
                 addInfoLine(desc, "mm.tooltip.copying.copy_b", state.config.coordB);
 
-                addInfoLine(desc, "mm.tooltip.paste", state.config.coordC);
+                addInfoLine(desc, "mm.tooltip.paste", state.config.pastePoint);
 
                 addInfoLine(desc,
                     "mm.tooltip.copying.stack",
@@ -635,7 +635,7 @@ public class ItemMatterManipulator extends Item implements ISpecialElectricItem,
                 addInfoLine(desc, "mm.tooltip.moving.cut_a", state.config.coordA);
                 addInfoLine(desc, "mm.tooltip.moving.cut_b", state.config.coordB);
 
-                addInfoLine(desc, "mm.tooltip.paste", state.config.coordC);
+                addInfoLine(desc, "mm.tooltip.paste", state.config.pastePoint);
             }
 
             if (state.config.placeMode == PlaceMode.EXCHANGING) {
@@ -730,15 +730,11 @@ public class ItemMatterManipulator extends Item implements ISpecialElectricItem,
             }
 
             if (state.config.placeMode == PlaceMode.GEOMETRY || state.config.placeMode == PlaceMode.EXCHANGING || state.config.placeMode == PlaceMode.CABLES) {
+                clearRegion(state);
                 state.config.coordA = location;
-                state.config.coordB = null;
-                state.config.coordC = null;
-                state.config.coordD = null;
                 state.config.coordBOffset = new Vector3i();
-                state.config.cableCorners = null;
                 state.config.cableHatchA = getClickedCableHatch(player, hit);
                 state.config.cableHatchB = null;
-                state.config.exclusions = null;
                 state.config.action = PendingAction.MOVING_COORDS;
             }
 
@@ -770,15 +766,9 @@ public class ItemMatterManipulator extends Item implements ISpecialElectricItem,
     ) {
         switch (state.config.action) {
             case MOVING_COORDS: {
-                Vector3i lookingAt = MMUtils.getLookingAtLocation(player);
-
-                Location movedA = state.config.getCoordA(world, lookingAt);
-
-                moveExclusionsWithRegion(state, movedA);
+                moveCoords(state, world, MMUtils.getLookingAtLocation(player));
 
                 if (state.config.placeMode == PlaceMode.CABLES) {
-                    moveCableCornersWithCoordA(state, movedA);
-
                     if (state.config.coordAOffset != null && state.config.coordBOffset == null) {
                         state.config.cableHatchA = getClickedCableHatch(player, hit);
                     }
@@ -794,11 +784,8 @@ public class ItemMatterManipulator extends Item implements ISpecialElectricItem,
                         state.config.coordCOffset == null &&
                         state.config.shape.requiresC()
                 ) {
-                    state.config.coordA = movedA;
-                    state.config.coordB = state.config.getCoordB(world, lookingAt);
                     state.config.coordC = null;
                     state.config.coordD = null;
-                    state.config.coordAOffset = null;
                     state.config.coordBOffset = null;
                     state.config.coordCOffset = new Vector3i();
                 } else if (
@@ -807,14 +794,9 @@ public class ItemMatterManipulator extends Item implements ISpecialElectricItem,
                         state.config.coordCOffset != null &&
                         state.config.shape.requiresD()
                 ) {
-                    state.config.coordC = state.config.getCoordC(world, lookingAt);
                     state.config.coordCOffset = null;
                     state.config.coordDOffset = new Vector3i();
                 } else {
-                    state.config.coordA = movedA;
-                    state.config.coordB = state.config.getCoordB(world, lookingAt);
-                    state.config.coordC = state.config.getCoordC(world, lookingAt);
-                    state.config.coordD = state.config.getCoordD(world, lookingAt);
                     state.config.coordAOffset = null;
                     state.config.coordBOffset = null;
                     state.config.coordCOffset = null;
@@ -852,7 +834,7 @@ public class ItemMatterManipulator extends Item implements ISpecialElectricItem,
                 return true;
             }
             case MARK_PASTE: {
-                state.config.coordC = new Location(world, MMUtils.getLookingAtLocation(player));
+                state.config.pastePoint = new Location(world, MMUtils.getLookingAtLocation(player));
                 state.config.action = null;
                 return true;
             }
@@ -966,40 +948,79 @@ public class ItemMatterManipulator extends Item implements ISpecialElectricItem,
         return true;
     }
 
-    /**
-     * Moves every cable corner by an offset.
-     * Bent cable paths keep their shape.
-     */
-    public static void moveCableCorners(MMState state, Vector3i offset) {
-        if (state.config.cableCorners == null) return;
+    /** Puts the points that are being moved where the player is looking. */
+    public static void moveCoords(MMState state, World world, Vector3i lookingAt) {
+        MMConfig config = state.config;
 
-        for (Vector3i corner : state.config.cableCorners) {
-            corner.add(offset);
+        Location movedA = config.getCoordA(world, lookingAt);
+
+        boolean isRegionMoving = config.coordA != null && config.coordAOffset != null && config.coordBOffset != null;
+        if (isRegionMoving) {
+            moveRegion(state, movedA.worldId, movedA.toVec().sub(config.coordA.toVec()));
+            return;
+        }
+
+        config.coordA = movedA;
+        config.coordB = config.getCoordB(world, lookingAt);
+        config.coordC = config.getCoordC(world, lookingAt);
+        config.coordD = config.getCoordD(world, lookingAt);
+
+        boolean isBentCableStartMoving = config.placeMode == PlaceMode.CABLES && config.coordAOffset != null &&
+            config.cableCorners != null &&
+            !config.cableCorners.isEmpty();
+        if (isBentCableStartMoving) config.coordA = new Location(world, MMState.pinToAxes(config.cableCorners.get(0), config.coordA.toVec()));
+    }
+
+    /** Moves everything that was marked together. The paste point stays. */
+    public static void moveRegion(MMState state, int worldId, Vector3i offset) {
+        MMConfig config = state.config;
+
+        if (config.coordA != null) {
+            // a point from another dimension could land thousands of blocks from coord A, and a region that big uses up the memory
+            if (!Location.areCompatible(config.coordA, config.coordB)) config.coordB = null;
+            if (!Location.areCompatible(config.coordA, config.coordC)) config.coordC = null;
+            if (!Location.areCompatible(config.coordA, config.coordD)) config.coordD = null;
+        }
+
+        config.coordA = movePoint(config.coordA, worldId, offset);
+        config.coordB = movePoint(config.coordB, worldId, offset);
+        config.coordC = movePoint(config.coordC, worldId, offset);
+        config.coordD = movePoint(config.coordD, worldId, offset);
+
+        if (config.cableCorners != null) {
+            for (Vector3i corner : config.cableCorners) {
+                corner.add(offset);
+            }
+        }
+
+        if (config.exclusions != null) {
+            for (Exclusion exclusion : config.exclusions) {
+                exclusion.a.add(offset);
+                exclusion.b.add(offset);
+            }
         }
     }
 
-    /**
-     * Keeps a bent cable path together while coord A is being moved.
-     * When every coord is moving, the corners move along with them.
-     * When only coord A is moving, it's pinned to the axes of the first corner.
-     */
-    public static void moveCableCornersWithCoordA(MMState state, Location movedA) {
+    private static Location movePoint(Location point, int worldId, Vector3i offset) {
+        if (point == null) return null;
+
+        return new Location(worldId, point.x + offset.x, point.y + offset.y, point.z + offset.z);
+    }
+
+    /** Forgets everything that was marked together. The paste point stays. */
+    public static void clearRegion(MMState state) {
         MMConfig config = state.config;
 
-        if (config.cableCorners == null || config.cableCorners.isEmpty()) return;
-        if (movedA == null || config.coordAOffset == null) return;
-
-        if (config.coordBOffset != null) {
-            if (config.coordA == null) return;
-
-            moveCableCorners(state, movedA.toVec().sub(config.coordA.toVec()));
-        } else {
-            Vector3i pinned = MMState.pinToAxes(config.cableCorners.get(0), movedA.toVec());
-
-            movedA.x = pinned.x;
-            movedA.y = pinned.y;
-            movedA.z = pinned.z;
-        }
+        config.coordA = null;
+        config.coordB = null;
+        config.coordC = null;
+        config.coordD = null;
+        config.coordAOffset = null;
+        config.coordBOffset = null;
+        config.coordCOffset = null;
+        config.coordDOffset = null;
+        config.cableCorners = null;
+        config.exclusions = null;
     }
 
     private static void addExclusion(EntityPlayer player, MMState state, boolean include) {
@@ -1010,25 +1031,6 @@ public class ItemMatterManipulator extends Item implements ISpecialElectricItem,
         if (config.exclusions == null) config.exclusions = new ArrayList<>();
 
         config.exclusions.add(new Exclusion(config.exclusionCorner, MMUtils.getLookingAtLocation(player), include));
-    }
-
-    public static void moveExclusions(MMState state, Vector3i offset) {
-        if (state.config.exclusions == null) return;
-
-        for (Exclusion exclusion : state.config.exclusions) {
-            exclusion.a.add(offset);
-            exclusion.b.add(offset);
-        }
-    }
-
-    public static void moveExclusionsWithRegion(MMState state, Location movedA) {
-        MMConfig config = state.config;
-
-        boolean wholeRegionMoves = config.coordAOffset != null && config.coordBOffset != null;
-
-        if (!wholeRegionMoves || config.coordA == null) return;
-
-        moveExclusions(state, movedA.toVec().sub(config.coordA.toVec()));
     }
 
     public void onMMBPressed(EntityPlayer player, ItemStack stack, MMState state) {
@@ -1245,14 +1247,14 @@ public class ItemMatterManipulator extends Item implements ISpecialElectricItem,
             return;
         }
 
-        if (state.config.coordC == null || !state.config.coordC.isInWorld(world)) {
+        if (state.config.pastePoint == null || !state.config.pastePoint.isInWorld(world)) {
             sendErrorToPlayer(player, "mm.info.error.cannot_mark_paste");
             state.config.arraySpan = null;
             return;
         }
 
         state.config.arraySpan = state.config
-            .getArrayMult(world, state.config.coordA, state.config.coordB, state.config.coordC, lookingAt);
+            .getArrayMult(world, state.config.coordA, state.config.coordB, state.config.pastePoint, lookingAt);
     }
 
     /**
@@ -2246,6 +2248,7 @@ public class ItemMatterManipulator extends Item implements ISpecialElectricItem,
         CopyA,
         CopyB,
         Paste,
+        PointC,
         PointD,
         Stack
     }
@@ -2366,7 +2369,8 @@ public class ItemMatterManipulator extends Item implements ISpecialElectricItem,
             case Copy -> new Vector3i(0);
             case CopyA -> currState.config.coordA == null ? null : currState.config.coordA.toVec();
             case CopyB -> currState.config.coordB == null ? null : currState.config.coordB.toVec();
-            case Paste -> currState.config.coordC == null ? null : currState.config.coordC.toVec();
+            case Paste -> currState.config.pastePoint == null ? null : currState.config.pastePoint.toVec();
+            case PointC -> currState.config.coordC == null ? null : currState.config.coordC.toVec();
             case PointD -> currState.config.coordD == null ? null : currState.config.coordD.toVec();
             case Stack -> currState.config.arraySpan;
         };
@@ -2415,36 +2419,16 @@ public class ItemMatterManipulator extends Item implements ISpecialElectricItem,
 
             component.set(loc, i);
 
-            if (coord == Coord.Copy) {
-                moveCableCorners(currState, loc);
-                moveExclusions(currState, loc);
-            } else if (coord != Coord.Stack) {
-                currState.config.cableCorners = null;
-            }
+            boolean isAOrB = coord == Coord.CopyA || coord == Coord.CopyB;
+            boolean isMarkedAxialShape = currState.config.placeMode == PlaceMode.GEOMETRY &&
+                currState.config.shape.isAxial() &&
+                Location.areCompatible(currState.config.coordA, currState.config.coordB, currState.config.coordC);
 
-            // Cylinder shape coords handling
-            if (currState.config.placeMode == PlaceMode.GEOMETRY && currState.config.shape.requiresC()) {
+            if (isAOrB) currState.config.cableCorners = null;
+
+            if (isAOrB && isMarkedAxialShape) {
                 switch (coord) {
-                    case Copy -> {
-                        if (currState.config.coordA != null) {
-                            currState.config.coordA = new Location(player.worldObj, currState.config.coordA.toVec().add(loc));
-                        }
-                        if (currState.config.coordB != null) {
-                            currState.config.coordB = new Location(player.worldObj, currState.config.coordB.toVec().add(loc));
-                        }
-                        if (currState.config.coordC != null) {
-                            currState.config.coordC = new Location(player.worldObj, currState.config.coordC.toVec().add(loc));
-                        }
-                        if (currState.config.coordD != null) {
-                            currState.config.coordD = new Location(player.worldObj, currState.config.coordD.toVec().add(loc));
-                        }
-                    }
                     case CopyA -> {
-                        if (!currState.config.shape.isAxial()) {
-                            currState.config.coordA = new Location(player.worldObj, loc);
-                            break;
-                        }
-
                         Vector3i vecA = currState.config.coordA.toVec();
                         Vector3i vecB = currState.config.coordB.toVec();
                         Vector3i vecC = currState.config.coordC.toVec();
@@ -2465,60 +2449,34 @@ public class ItemMatterManipulator extends Item implements ISpecialElectricItem,
                     case CopyB -> {
                         Vector3i vecA = currState.config.coordA.toVec();
 
-                        if (currState.config.shape.isAxial() && Math.abs(component.get(loc) - component.get(vecA)) < 1) break;
+                        if (Math.abs(component.get(loc) - component.get(vecA)) < 1) break;
 
                         currState.config.coordB = new Location(player.worldObj, loc);
                     }
-                    case Paste -> currState.config.coordC = new Location(player.worldObj, loc);
-                    case PointD -> currState.config.coordD = new Location(player.worldObj, loc);
                 }
 
                 ItemMatterManipulator.setState(player.getHeldItem(), currState);
 
                 switch (coord) {
-                    case Copy:
                     case CopyA: {
-                        if (currState.config.coordA != null) {
-                            Messages.SetA.sendToServer(currState.config.coordA.toVec());
-                        }
-                        if (currState.config.coordB != null) {
-                            Messages.SetB.sendToServer(currState.config.coordB.toVec());
-                        }
-                        if (currState.config.coordC != null) {
-                            Messages.SetC.sendToServer(currState.config.coordC.toVec());
-                        }
-                        if (currState.config.coordD != null) {
-                            Messages.SetD.sendToServer(currState.config.coordD.toVec());
-                        }
+                        Messages.SetA.sendToServer(currState.config.coordA.toVec());
+                        Messages.SetB.sendToServer(currState.config.coordB.toVec());
+                        Messages.SetC.sendToServer(currState.config.coordC.toVec());
                         break;
                     }
                     case CopyB: {
                         Messages.SetB.sendToServer(currState.config.coordB.toVec());
                         break;
                     }
-                    case Paste: {
-                        Messages.SetC.sendToServer(currState.config.coordC.toVec());
-                        break;
-                    }
-                    case PointD: {
-                        Messages.SetD.sendToServer(currState.config.coordD.toVec());
-                        break;
-                    }
                 }
             } else {
                 switch (coord) {
-                    case Copy -> {
-                        if (currState.config.coordA != null) {
-                            currState.config.coordA = new Location(player.worldObj, currState.config.coordA.toVec().add(loc));
-                        }
-
-                        if (currState.config.coordB != null) {
-                            currState.config.coordB = new Location(player.worldObj, currState.config.coordB.toVec().add(loc));
-                        }
-                    }
+                    case Copy -> moveRegion(currState, player.worldObj.provider.dimensionId, loc);
                     case CopyA -> currState.config.coordA = new Location(player.worldObj, loc);
                     case CopyB -> currState.config.coordB = new Location(player.worldObj, loc);
-                    case Paste -> currState.config.coordC = new Location(player.worldObj, loc);
+                    case Paste -> currState.config.pastePoint = new Location(player.worldObj, loc);
+                    case PointC -> currState.config.coordC = new Location(player.worldObj, loc);
+                    case PointD -> currState.config.coordD = new Location(player.worldObj, loc);
                     case Stack -> currState.config.arraySpan = loc;
                 }
 
@@ -2535,7 +2493,13 @@ public class ItemMatterManipulator extends Item implements ISpecialElectricItem,
                         Messages.SetB.sendToServer(loc);
                     }
                     case Paste -> {
+                        Messages.SetPaste.sendToServer(loc);
+                    }
+                    case PointC -> {
                         Messages.SetC.sendToServer(loc);
+                    }
+                    case PointD -> {
+                        Messages.SetD.sendToServer(loc);
                     }
                     case Stack -> {
                         Messages.SetArray.sendToServer(loc);
@@ -3091,11 +3055,11 @@ public class ItemMatterManipulator extends Item implements ISpecialElectricItem,
                 Collections.addAll(widgets,
                     makeHeader(StatCollector.translateToLocal("mm.transform.header.coord_c")),
                     padding(2, 2),
-                    makeCoordinateEditor(buildContext.getPlayer(), Coord.Paste, CoordComponent.X),
+                    makeCoordinateEditor(buildContext.getPlayer(), Coord.PointC, CoordComponent.X),
                     padding(2, 2),
-                    makeCoordinateEditor(buildContext.getPlayer(), Coord.Paste, CoordComponent.Y),
+                    makeCoordinateEditor(buildContext.getPlayer(), Coord.PointC, CoordComponent.Y),
                     padding(2, 2),
-                    makeCoordinateEditor(buildContext.getPlayer(), Coord.Paste, CoordComponent.Z),
+                    makeCoordinateEditor(buildContext.getPlayer(), Coord.PointC, CoordComponent.Z),
                     padding(10, 2));
             }
 
@@ -3253,7 +3217,7 @@ public class ItemMatterManipulator extends Item implements ISpecialElectricItem,
 
                         makeHeader(StatCollector.translateToLocal("mm.transform.header.coord_c")),
                         padding(2, 2),
-                        makeCoordinateEditor(buildContext.getPlayer(), Coord.Paste, cComponent),
+                        makeCoordinateEditor(buildContext.getPlayer(), Coord.PointC, cComponent),
                         padding(10, 2));
                 }
 

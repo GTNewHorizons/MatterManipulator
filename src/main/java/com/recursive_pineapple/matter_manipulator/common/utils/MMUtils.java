@@ -1444,11 +1444,11 @@ public class MMUtils {
         }
 
         if ((flags & PLAN_ALL) != 0) {
-            if (!Location.areCompatible(state.config.coordA, state.config.coordC)) {
-                state.config.coordC = state.config.coordA.clone();
+            if (!Location.areCompatible(state.config.coordA, state.config.pastePoint)) {
+                state.config.pastePoint = state.config.coordA.clone();
             }
         } else {
-            if (!Location.areCompatible(state.config.coordA, state.config.coordC)) {
+            if (!Location.areCompatible(state.config.coordA, state.config.pastePoint)) {
                 sendErrorToPlayer(player, "mm.info.error.must_have_paste_region");
                 return;
             }

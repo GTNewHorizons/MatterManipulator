@@ -34,6 +34,11 @@ public class MMConfig {
     // these are used to determine which blocks are being moved
     // if any are non-null, then the corresponding block is being moved
     public Vector3i coordAOffset, coordBOffset, coordCOffset, coordDOffset;
+    /**
+     * Not part of the region: it stays when the region is moved or marked again. Not in hashCode, because the hash
+     * decides how block mixes are spread
+     */
+    public Location pastePoint;
 
     public WeightedSpecList corners = new WeightedSpecList(BlockSpec.air());
     public WeightedSpecList edges = new WeightedSpecList(BlockSpec.air());
@@ -276,12 +281,12 @@ public class MMConfig {
     }
 
     public VoxelAABB getPasteVisualDeltas(World world, boolean transform) {
-        if (!Location.areCompatible(coordA, coordB, coordC)) return null;
+        if (!Location.areCompatible(coordA, coordB, pastePoint)) return null;
         if (world != null && coordA.worldId != world.provider.dimensionId) return null;
 
         VoxelAABB aabb = new VoxelAABB(coordA.toVec(), coordB.toVec());
 
-        aabb.moveOrigin(coordC.toVec());
+        aabb.moveOrigin(pastePoint.toVec());
 
         if (arraySpan != null) {
             aabb.scale(arraySpan.x, arraySpan.y, arraySpan.z);
@@ -367,6 +372,7 @@ public class MMConfig {
         if (coordD == null) {
             if (other.coordD != null) return false;
         } else if (!coordD.equals(other.coordD)) return false;
+        if (!Objects.equals(pastePoint, other.pastePoint)) return false;
         if (coordAOffset == null) {
             if (other.coordAOffset != null) return false;
         } else if (!coordAOffset.equals(other.coordAOffset)) return false;
