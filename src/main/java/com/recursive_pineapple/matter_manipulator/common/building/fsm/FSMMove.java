@@ -6,6 +6,7 @@ import static com.recursive_pineapple.matter_manipulator.common.utils.MMUtils.se
 import java.util.ArrayDeque;
 import java.util.Deque;
 
+import net.minecraft.block.Block;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.item.ItemStack;
 import net.minecraft.world.World;
@@ -231,7 +232,7 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
 
         if (source.isAir()) { return true; }
 
-        if (source.getBlock().getBlockHardness(world, s.x, s.y, s.z) < 0) {
+        if (world.getBlock(s.x, s.y, s.z).getBlockHardness(world, s.x, s.y, s.z) < 0) {
             sendErrorToPlayer(
                 player,
                 "mm.info.error.could_not_move_invulnerable_block.new",
@@ -307,7 +308,7 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
         proxiedWorld.airZ = d.z;
 
         // if we can't move the source block then skip it for now
-        if (!PendingMove.canStayAt(proxiedWorld, s, d, source.getBlock()) || !PendingMove.hasMultipartSupport(proxiedWorld, s, d)) {
+        if (!PendingMove.canStayAt(proxiedWorld, s, d, source) || !PendingMove.hasMultipartSupport(proxiedWorld, s, d)) {
             toMove.addFirst(move);
             return true;
         }
@@ -333,6 +334,7 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
         }
 
         int[] otherHalf = PendingMove.getOtherHalf(world, s.x, s.y, s.z);
+        Block sourceBlock = world.getBlock(s.x, s.y, s.z);
 
         // try to move the source block into the (now empty) target block
         boolean moved = PendingMove.moveBlock(pendingMove, world, s, source, d, target);
@@ -355,7 +357,7 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
         if (moved && otherHalf != null) {
             int ox = s.x + otherHalf[0], oy = s.y + otherHalf[1], oz = s.z + otherHalf[2];
 
-            if (pendingMove.isInSourceRegion(ox, oy, oz) && world.getBlock(ox, oy, oz) == source.getBlock()) {
+            if (pendingMove.isInSourceRegion(ox, oy, oz) && world.getBlock(ox, oy, oz) == sourceBlock) {
                 toMove.addLast(
                     Pair.of(
                         new Location(s.worldId, ox, oy, oz),

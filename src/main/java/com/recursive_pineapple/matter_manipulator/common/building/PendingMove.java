@@ -180,7 +180,7 @@ public class PendingMove extends AbstractBuildable implements IBuildable {
                 continue;
             }
 
-            if (source.getBlock().getBlockHardness(world, s.x, s.y, s.z) < 0) {
+            if (world.getBlock(s.x, s.y, s.z).getBlockHardness(world, s.x, s.y, s.z) < 0) {
                 sendErrorToPlayer(
                     player,
                     "mm.info.error.could_not_move_invulnerable_block.new",
@@ -229,7 +229,7 @@ public class PendingMove extends AbstractBuildable implements IBuildable {
             }
 
             // if we can't move the source block then skip it for now
-            if (!canStayAt(world, s, d, source.getBlock()) || !hasMultipartSupport(world, s, d)) {
+            if (!canStayAt(world, s, d, source) || !hasMultipartSupport(world, s, d)) {
                 moves.addFirst(moves.removeLast());
                 continue;
             }
@@ -241,6 +241,7 @@ public class PendingMove extends AbstractBuildable implements IBuildable {
             }
 
             int[] otherHalf = getOtherHalf(world, s.x, s.y, s.z);
+            Block sourceBlock = world.getBlock(s.x, s.y, s.z);
 
             // try to move the source block into the (now empty) target block
             boolean moved = moveBlock(this, world, s, source, d, target);
@@ -266,7 +267,7 @@ public class PendingMove extends AbstractBuildable implements IBuildable {
             if (moved && otherHalf != null) {
                 int ox = s.x + otherHalf[0], oy = s.y + otherHalf[1], oz = s.z + otherHalf[2];
 
-                if (isInSourceRegion(ox, oy, oz) && world.getBlock(ox, oy, oz) == source.getBlock()) {
+                if (isInSourceRegion(ox, oy, oz) && world.getBlock(ox, oy, oz) == sourceBlock) {
                     moves.addLast(
                         Pair.of(
                             new Location(s.worldId, ox, oy, oz),
@@ -315,6 +316,8 @@ public class PendingMove extends AbstractBuildable implements IBuildable {
             if (MultipartAnalysisResult.isMultipart(te)) return MultipartAnalysisResult.hasAttachedParts(te);
         }
 
+        if (InteropConstants.isAttachedBlock(block, world.getBlockMetadata(x, y, z))) return true;
+
         Material material = block.getMaterial();
 
         if (!material.isSolid() && !material.isLiquid() && material != Material.air) return true;
@@ -348,18 +351,27 @@ public class PendingMove extends AbstractBuildable implements IBuildable {
                 sign * toHead[0], 0, sign * toHead[1]
             };
         } else {
-            return null;
+            ForgeDirection half = InteropConstants.getOtherHalf(block, meta);
+
+            if (half == ForgeDirection.UNKNOWN) return null;
+
+            offset = new int[] {
+                half.offsetX, half.offsetY, half.offsetZ
+            };
         }
 
         return world.getBlock(x + offset[0], y + offset[1], z + offset[2]) == block ? offset : null;
     }
 
     /** Whether the source block can be at the destination. */
-    public static boolean canStayAt(World world, Location s, Location d, Block block) {
+    public static boolean canStayAt(World world, Location s, Location d, ImmutableBlockSpec source) {
+        // the spec may be a copyAs substitute, the real block is in the world
+        Block block = world.getBlock(s.x, s.y, s.z);
+
         // an upper half only fits on its lower half, which canPlaceBlockAt never accepts
         if (isTwoHigh(block) && (world.getBlockMetadata(s.x, s.y, s.z) & 8) != 0) { return world.getBlock(d.x, d.y - 1, d.z) == block; }
 
-        return block.canPlaceBlockAt(world, d.x, d.y, d.z);
+        return block.canPlaceBlockAt(world, d.x, d.y, d.z) && InteropConstants.hasSupport(world, source, d.x, d.y, d.z);
     }
 
     /** Wires and gates drop themselves on the next block update when the block they sit on is missing. */

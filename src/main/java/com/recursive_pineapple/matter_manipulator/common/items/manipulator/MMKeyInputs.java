@@ -96,6 +96,12 @@ public class MMKeyInputs {
         }
 
         if (RESET.isPressed()) {
+            if (ItemMatterManipulator.removeLastCableCorner(state)) {
+                ItemMatterManipulator.setState(held, state);
+                Messages.RemoveLastCableCorner.sendToServer();
+                return;
+            }
+
             Messages.ClearCoords.sendToServer();
 
             if (InteractionConfig.resetTransform) {
