@@ -41,19 +41,21 @@ The third mode allows you to replace large swaths of blocks, like the equal trad
 
 The fourth mode allows you to move a section of blocks from one area to another. It can move anything that can be broken, since it effectively just saves the tile entity and loads it in another location. The code for this was taken from blood magic's teleposers.
 
-The fifth mode allows you to copy + paste areas of machines. Currently, it only supports basic blocks, GT machines, and AE machines. It's possible to add more integrations, but I didn't think it was worth the effort. I'll take contributions if anyone wants to add support for a mod. Additionally, you can rotate, flip, or stack the copied blocks. You can edit the stack size by either clicking 'Edit Stack' then clicking 'Mark', or you can edit it in the edit transform screen.
+The fifth mode lets you copy and paste areas containing basic blocks, GT and AE machines, Ender IO conduit bundles, and item and fluid Translocators. Changing a live fluid network's type or lock requires permission and tool range for every member. You can rotate, flip, or stack the copied blocks. You can edit the stack size by either clicking 'Edit Stack' then clicking 'Mark', or you can edit it in the edit transform screen.
 
 The final mode (although this is more of a global setting), is the remove mode. This will let you configure which existing blocks should be removed, if any. You can remove no blocks, replaceable blocks only (grass, leaves, etc), or all blocks.
 
 ## Block Placing & Removing
 
-This tool will try to replicate blocks as accurately as possible. It does this by analyzing the block's item and metadata along with its tile entity. It does not do anything with raw NBT (except for the moving mode, which doesn't save it), so the only duplication or deletion glitches will be ones where the tool doesn't give or take items or fluids properly.
+This tool will try to replicate blocks as accurately as possible. It does this by analyzing the block's item and metadata along with its tile entity. Only Moving mode transfers whole tile NBT, and it does not save it to a copy. Copying saves supported settings and accounts for required items separately.
+
+When moving item or fluid Translocators, include their supporting inventories or tanks in the selection. Each attachment moves with its support and keeps its upgrades. If a support is outside the selection, its counterpart must already exist at the destination.
 
 If a block has subtypes, it will save its metadata as is and try to find an item with that meta when placing it. If a block doesn't have subtypes, minecraft will reset its metadata when broken, which means the tool can set its metadata to whatever it was when analyzed without changing the block.
 
 When the tool breaks a block, it will try to reset it in the world by checking for GT and AE interfaces, then calling a handful of methods on the tile entity. It will remove any covers, clear any fluid tanks or inventories, remove any AE patterns, cells, or upgrades, reset the AE name, and try to convert p2p tunnels to their default version. It will also remove any config on a storage cell. In general, if the tool can configure something, it will try its best to undo that configuration. Once it's done everything it can to reset a block, it will remove the block.
 
-When modifying a tile entity, the tool will generate a TileAnalysisResult. This object contains a few dozen fields which represent all copyable state. When a tile is analyzed, this object will scan for various interfaces and call various methods to retrieve the tile's state. When applying, it will do the reverse, consuming or returning items when applicable. It will never directly modify the NBT state, even if it's safe to do so (ie for AE configuration). It will only hack into internals when absolutely necessary, and even then it only call private methods.
+When modifying a tile entity, the tool generates a TileAnalysisResult containing its supported settings. Most integrations use the tile's configuration APIs. Ender IO conduits and Translocator attachments use their native serializers for an explicit list of settings; they do not replay arbitrary tile NBT or copy stored fluid or energy. Required attachments and upgrades are charged or reused separately.
 
 For non-moving modes, the tool will only place similar blocks at the same time. It groups blocks based on their item and meta (if the item has subtypes). Most builds will be limited by the build tick time, not the block place limit, so the block place limit is only relevant for geometry.
 

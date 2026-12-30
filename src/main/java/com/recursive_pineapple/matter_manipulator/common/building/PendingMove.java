@@ -4,6 +4,7 @@ import static com.recursive_pineapple.matter_manipulator.common.utils.MMUtils.se
 import static com.recursive_pineapple.matter_manipulator.common.utils.MMUtils.sendInfoToPlayer;
 
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Deque;
 import java.util.IdentityHashMap;
 import java.util.List;
@@ -137,6 +138,7 @@ public class PendingMove extends AbstractBuildable implements IBuildable {
 
         BlockSpec source = new BlockSpec();
         BlockSpec target = new BlockSpec();
+        ProxiedWorld proxy = new ProxiedWorld(world);
 
         int ops = 0;
         for (int attempts = Math.min(tier.placeSpeed, moves.size()); attempts > 0; attempts--) {
@@ -173,7 +175,7 @@ public class PendingMove extends AbstractBuildable implements IBuildable {
                 continue;
             }
 
-            BlockSpec.fromBlock(source, world, s.x, s.y, s.z);
+            source = BlockSpec.fromBlock(source, world, s.x, s.y, s.z);
 
             if (source.isAir()) {
                 moves.removeLast();
@@ -193,18 +195,10 @@ public class PendingMove extends AbstractBuildable implements IBuildable {
                 continue;
             }
 
-            BlockSpec.fromBlock(target, world, d.x, d.y, d.z);
+            target = BlockSpec.fromBlock(target, world, d.x, d.y, d.z);
 
             // check if we can remove the existing target block
-            boolean canPlace = switch (state.config.removeMode) {
-                case NONE -> target.getBlock().isAir(world, d.x, d.y, d.z);
-                case REPLACEABLE -> target.getBlock().isReplaceable(world, d.x, d.y, d.z);
-                case ALL -> true;
-            };
-
-            canPlace &= target.getBlock().getBlockHardness(world, d.x, d.y, d.z) >= 0;
-
-            if (!canPlace) {
+            if (!canReplace(world, d, target)) {
                 sendErrorToPlayer(
                     player,
                     "mm.info.error.could_not_move_blocked_block.new",
@@ -217,34 +211,20 @@ public class PendingMove extends AbstractBuildable implements IBuildable {
                 continue;
             }
 
-            // remove the existing block if needed
-            if (!target.getBlock().isAir(world, d.x, d.y, d.z)) {
-                if (!tryConsumePower(stack, world, d.x, d.y, d.z, target)) {
-                    sendErrorToPlayer(player, "mm.info.error.out_of_eu");
-                    if (firstPass) firstPassRemaining++;
-                    break;
-                }
-
-                removeBlock(world, d.x, d.y, d.z, target);
-            }
-
-            // if we can't move the source block then skip it for now
-            if (!canStayAt(world, s, d, source) || !hasMultipartSupport(world, s, d)) {
+            int[] otherHalf = getOtherHalf(world, s.x, s.y, s.z);
+            Block sourceBlock = world.getBlock(s.x, s.y, s.z);
+            MoveResult result = tryMove(stack, world, proxy, s, source, d, target);
+            if (result == MoveResult.WAIT) {
                 moves.addFirst(moves.removeLast());
                 continue;
             }
-
-            if (!tryConsumePower(stack, world, s.x, s.y, s.z, source)) {
+            if (result == MoveResult.NO_POWER) {
                 sendErrorToPlayer(player, "mm.info.error.out_of_eu");
                 if (firstPass) firstPassRemaining++;
                 break;
             }
 
-            int[] otherHalf = getOtherHalf(world, s.x, s.y, s.z);
-            Block sourceBlock = world.getBlock(s.x, s.y, s.z);
-
-            // try to move the source block into the (now empty) target block
-            boolean moved = moveBlock(this, world, s, source, d, target);
+            boolean moved = result == MoveResult.MOVED;
 
             if (!moved) {
                 sendErrorToPlayer(
@@ -308,6 +288,7 @@ public class PendingMove extends AbstractBuildable implements IBuildable {
      */
     public static boolean isAttached(World world, int x, int y, int z) {
         Block block = world.getBlock(x, y, z);
+        if (Mods.Translocators.isModLoaded() && TranslocatorMove.isTranslocator(block)) return true;
 
         if (Mods.ForgeMultipart.isModLoaded()) {
             TileEntity te = world.getTileEntity(x, y, z);
@@ -471,9 +452,60 @@ public class PendingMove extends AbstractBuildable implements IBuildable {
         }
     }
 
+    public boolean canReplace(World world, Location d, BlockSpec target) {
+        Block block = target.getBlock();
+        if (block.getBlockHardness(world, d.x, d.y, d.z) < 0) return false;
+        return switch (state.config.removeMode) {
+            case NONE -> block.isAir(world, d.x, d.y, d.z);
+            case REPLACEABLE -> block.isReplaceable(world, d.x, d.y, d.z);
+            case ALL -> true;
+        };
+    }
+
+    public enum MoveResult {
+        MOVED,
+        WAIT,
+        NO_POWER,
+        BLOCKED
+    }
+
+    public MoveResult tryMove(ItemStack stack, World world, ProxiedWorld proxy, Location s, BlockSpec source, Location d, BlockSpec target) {
+        proxy.airX = d.x;
+        proxy.airY = d.y;
+        proxy.airZ = d.z;
+        if (!inRange(player, tier, s.x, s.y, s.z) || !inRange(player, tier, d.x, d.y, d.z)) return MoveResult.BLOCKED;
+        if (!canStayAt(proxy, s, d, source) || !hasMultipartSupport(proxy, s, d)) return MoveResult.WAIT;
+        if (!canReplace(world, d, target)) return MoveResult.BLOCKED;
+        List<TranslocatorMove> attachments = new ArrayList<>();
+        if (Mods.Translocators.isModLoaded() && !TranslocatorMove.prepare(this, world, s, d, attachments)) return MoveResult.BLOCKED;
+        if (!canTelepose(world, s, source, d, target)) return MoveResult.BLOCKED;
+
+        double cost = moveCost(world, s, source) + moveCost(world, d, target);
+        for (TranslocatorMove attachment : attachments)
+            cost += attachment.cost;
+        if (!tryConsumePlacementPower(stack, cost)) return MoveResult.NO_POWER;
+        if (!target.isAir()) removeBlock(world, d.x, d.y, d.z, target);
+        try {
+            for (TranslocatorMove attachment : attachments)
+                attachment.detach();
+            for (TranslocatorMove attachment : attachments)
+                attachment.removeEmpty(this, world);
+            boolean moved = swapBlocks(this, world, s, d);
+            // A face can depend on more than one branch of the same chain.
+            for (TranslocatorMove attachment : attachments)
+                attachment.placeBlock(world);
+            for (TranslocatorMove attachment : attachments) {
+                if (!attachment.installFaces(world)) moved = false;
+            }
+            return moved ? MoveResult.MOVED : MoveResult.BLOCKED;
+        } finally {
+            for (TranslocatorMove attachment : attachments)
+                attachment.refund(this);
+        }
+    }
+
     // 'borrowed' from
     // https://github.com/GTNewHorizons/BloodMagic/blob/master/src/main/java/WayofTime/alchemicalWizardry/common/block/BlockTeleposer.java#L158
-    @SuppressWarnings("unchecked")
     public static boolean moveBlock(
         PendingMove pendingMove,
         World world,
@@ -482,7 +514,18 @@ public class PendingMove extends AbstractBuildable implements IBuildable {
         Location d,
         BlockSpec spec2
     ) {
+        return canTelepose(world, s, spec1, d, spec2) && swapBlocks(pendingMove, world, s, d);
+    }
 
+    static boolean canTelepose(World world, Location s, BlockSpec source, Location d, BlockSpec target) {
+        if (!Mods.BloodMagic.isModLoaded()) return true;
+        World from = world.provider.dimensionId == s.worldId ? world : s.getWorld();
+        World to = world.provider.dimensionId == d.worldId ? world : d.getWorld();
+        return allowTelepose(from, to, s, source, d, target);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static boolean swapBlocks(PendingMove pendingMove, World world, Location s, Location d) {
         World worldS = world.provider.dimensionId == s.worldId ? world : s.getWorld();
         int sx = s.x;
         int sy = s.y;
@@ -496,10 +539,6 @@ public class PendingMove extends AbstractBuildable implements IBuildable {
         Block blockD = worldD.getBlock(dx, dy, dz);
 
         if (blockS.equals(Blocks.air) && blockD.equals(Blocks.air)) return false;
-
-        if (Mods.BloodMagic.isModLoaded()) {
-            if (!allowTelepose(worldS, worldD, s, spec1, d, spec2)) return false;
-        }
 
         BlockMover<Object> source = (BlockMover<Object>) BlockMovers.getBlockMover(worldS, sx, sy, sz);
         BlockMover<Object> dest = (BlockMover<Object>) BlockMovers.getBlockMover(worldD, dx, dy, dz);

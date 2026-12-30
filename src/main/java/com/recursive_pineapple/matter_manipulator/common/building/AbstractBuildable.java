@@ -6,8 +6,14 @@ import static com.recursive_pineapple.matter_manipulator.common.utils.Mods.GregT
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.Deque;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.Iterator;
+import java.util.List;
+import java.util.Set;
 import java.util.function.BooleanSupplier;
 
 import net.minecraft.block.Block;
@@ -94,32 +100,97 @@ public class AbstractBuildable extends MMInventory {
 
     protected static final double EU_PER_BLOCK = 128.0, TE_PENALTY = 16.0, EU_DISTANCE_EXP = 1.25;
 
+    // Both withdrawing and returning items through an uplink cost plasma.
+    public int affordablePlacements(ItemStack stack, World world, Collection<PendingBlock> batch) {
+        if (player.capabilities.isCreativeMode) return batch.size();
+        double remaining = ((ItemMatterManipulator) stack.getItem()).getCharge(stack);
+        int count = 0;
+        for (PendingBlock pending : batch) {
+            double cost = placementCost(world, pending);
+            if (cost > remaining) break;
+            remaining -= cost;
+            count++;
+        }
+        return count;
+    }
+
+    // A block gets one retry per pass, even when multiple placements have identical settings.
+    private final Set<PendingBlock> waiting = Collections.newSetFromMap(new IdentityHashMap<>());
+
+    public boolean retryComponents(PendingBlock block, Deque<PendingBlock> queue) {
+        if (queue.isEmpty() || !waiting.add(block)) return false;
+        queue.addLast(block);
+        return true;
+    }
+
+    public void madeProgress() {
+        waiting.clear();
+    }
+
+    static boolean inRange(EntityPlayer player, ManipulatorTier tier, int x, int y, int z) {
+        if (tier.maxRange == -1) return true;
+        double dx = x - Math.floor(player.posX), dy = y - Math.floor(player.posY), dz = z - Math.floor(player.posZ);
+        return dx * dx + dy * dy + dz * dz <= tier.maxRange * tier.maxRange;
+    }
+
+    public boolean canEditNetworkMember(TileEntity tile) {
+        if (tile == null) return false;
+        World world = player.worldObj;
+        int x = tile.xCoord, y = tile.yCoord, z = tile.zCoord;
+        if (tile.getWorldObj() != world || tile.isInvalid() || !world.blockExists(x, y, z)) return false;
+        return inRange(player, tier, x, y, z) && world.getTileEntity(x, y, z) == tile && isEditable(world, x, y, z, true);
+    }
+
+    public double placementCost(World world, PendingBlock pending) {
+        int x = pending.x, y = pending.y, z = pending.z;
+        Block existing = world.getBlock(x, y, z);
+        double cost = existing.isAir(world, x, y, z) ? 0 : blockCost(world, x, y, z, existing, world.getBlockMetadata(x, y, z));
+        if (!pending.spec.isAir()) cost += blockCost(world, x, y, z, pending.getBlock(), pending.spec.getBlockMeta());
+        return powerCost(x, y, z, cost);
+    }
+
+    public boolean tryConsumePlacementPower(ItemStack stack, double cost) {
+        if (player.capabilities.isCreativeMode) return true;
+        ItemMatterManipulator tool = (ItemMatterManipulator) stack.getItem();
+        return tool.canUse(stack, cost) && tool.use(stack, cost, player);
+    }
+
     public boolean tryConsumePower(ItemStack stack, World world, int x, int y, int z, ImmutableBlockSpec spec) {
-        int hardness = (int) spec.getBlock().getBlockHardness(world, x, y, z);
+        return tryConsumePower(stack, x, y, z, blockCost(world, x, y, z, spec.getBlock(), spec.getBlockMeta()));
+    }
+
+    double moveCost(World world, Location pos, ImmutableBlockSpec spec) {
+        return spec.isAir() ? 0 : powerCost(pos.x, pos.y, pos.z, blockCost(world, pos.x, pos.y, pos.z, spec.getBlock(), spec.getBlockMeta()));
+    }
+
+    private static double blockCost(World world, int x, int y, int z, Block block, int meta) {
+        int hardness = (int) block.getBlockHardness(world, x, y, z);
 
         if (hardness < 0) hardness = 0;
         if (hardness > 999) hardness = 999;
 
         double euUsage = EU_PER_BLOCK * SQUARE_ROOTS[hardness];
 
-        Block block = spec.getBlock();
-        if (block.hasTileEntity(spec.getBlockMeta())) {
+        if (block.hasTileEntity(meta)) {
             euUsage *= TE_PENALTY;
         }
 
-        return tryConsumePower(stack, x, y, z, euUsage);
+        return euUsage;
     }
 
     public boolean tryConsumePower(ItemStack stack, double x, double y, double z, double euUsage) {
         if (player.capabilities.isCreativeMode) return true;
+        return ((ItemMatterManipulator) stack.getItem()).use(stack, powerCost(x, y, z, euUsage), player);
+    }
 
+    private double powerCost(double x, double y, double z, double euUsage) {
         euUsage *= Math.pow(player.getDistance(x, y, z), EU_DISTANCE_EXP);
 
         if (state.hasUpgrade(MMUpgrades.PowerEff)) {
             euUsage *= 0.5;
         }
 
-        return ((ItemMatterManipulator) stack.getItem()).use(stack, euUsage, player);
+        return euUsage;
     }
 
     public void refillPower(ItemStack stack) {
@@ -200,6 +271,7 @@ public class AbstractBuildable extends MMInventory {
             givePlayerFluids(new FluidStack(block.getMaterial() == Material.water ? FluidRegistry.WATER : FluidRegistry.LAVA, 1000));
         } else {
             ArrayList<ItemStack> items = block.getDrops(world, x, y, z, meta, 0);
+            if (Mods.Translocators.isModLoaded()) collectTranslocatorPumps(te, items);
             float chance = ForgeEventFactory.fireBlockHarvesting(items, world, block, x, y, z, meta, 0, 1, false, player);
 
             Iterator<ItemStack> iter = items.iterator();
@@ -221,6 +293,11 @@ public class AbstractBuildable extends MMInventory {
         } finally {
             givePlayerItems(BlockCaptureDrops.stopCapturingDrops(world).toArray(new ItemStack[0]));
         }
+    }
+
+    @Optional(Names.TRANSLOCATORS)
+    private static void collectTranslocatorPumps(TileEntity tile, List<ItemStack> drops) {
+        TranslocatorAnalysisResult.collectPumpDrops(tile, drops);
     }
 
     @Optional({

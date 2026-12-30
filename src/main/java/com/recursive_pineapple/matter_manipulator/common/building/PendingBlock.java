@@ -60,6 +60,8 @@ public class PendingBlock extends Location {
     public ITileAnalysisIntegration arch;
     public ITileAnalysisIntegration mp;
     public ITileAnalysisIntegration cb;
+    public ITileAnalysisIntegration translocator;
+    public ITileAnalysisIntegration enderIO;
     public transient SmartCopyIntegration smartCopy;
 
     public InventoryAnalysis inventory = null;
@@ -83,6 +85,8 @@ public class PendingBlock extends Location {
         this.arch = null;
         this.mp = null;
         this.cb = null;
+        this.translocator = null;
+        this.enderIO = null;
         this.smartCopy = null;
         this.inventory = null;
         this.renderOrder = 0;
@@ -153,6 +157,8 @@ public class PendingBlock extends Location {
         if (arch != null) list.add(arch);
         if (mp != null) list.add(mp);
         if (cb != null) list.add(cb);
+        if (translocator != null) list.add(translocator);
+        if (enderIO != null) list.add(enderIO);
         if (smartCopy != null) list.add(smartCopy);
 
         return list;
@@ -241,13 +247,14 @@ public class PendingBlock extends Location {
      * Whether this block drops without the block it hangs on
      */
     public boolean needsSupport() {
-        return mp != null || InteropConstants.needsSupport(spec);
+        return translocator != null || mp != null || InteropConstants.needsSupport(spec);
     }
 
     /**
      * Whether the block this one hangs on is already there
      */
     public boolean hasSupport(World world) {
+        if (translocator != null) return ((TranslocatorAnalysisResult) translocator).hasSupport(world, x, y, z);
         if (mp != null) return ((MultipartAnalysisResult) mp).hasSupport(world, x, y, z);
 
         return InteropConstants.hasSupport(world, spec, x, y, z);
@@ -266,6 +273,8 @@ public class PendingBlock extends Location {
         if (arch != null) dup.arch = arch.clone();
         if (mp != null) dup.mp = mp.clone();
         if (cb != null) dup.cb = cb.clone();
+        if (translocator != null) dup.translocator = translocator.clone();
+        if (enderIO != null) dup.enderIO = enderIO.clone();
         if (smartCopy != null) dup.smartCopy = smartCopy.clone();
         if (inventory != null) dup.inventory = inventory.clone();
         dup.renderOrder = renderOrder;
@@ -356,6 +365,33 @@ public class PendingBlock extends Location {
         p.put(prop, dir.name().toLowerCase());
     }
 
+    public ITileAnalysisIntegration getPlacementIntegration() {
+        return translocator != null ? translocator : enderIO;
+    }
+
+    public boolean canBatchWith(PendingBlock other) {
+        // A translocator's extra attachments use the same item as its base.
+        return translocator == null && other.translocator == null && spec.isEquivalent(other.spec);
+    }
+
+    public boolean reservePlacementComponents(IBlockApplyContext context) {
+        if (translocator != null && !checkTranslocatorSupport(context)) return false;
+        if (enderIO == null && InteropConstants.EIO_CONDUIT.matches(getBlock(), spec.getBlockMeta())) return false;
+
+        ITileAnalysisIntegration placement = getPlacementIntegration();
+        if (placement == null || placement.reserveForPlacement(context)) return true;
+        context.missingComponents();
+        return false;
+    }
+
+    @Optional(Names.TRANSLOCATORS)
+    private boolean checkTranslocatorSupport(IBlockApplyContext context) {
+        TranslocatorAnalysisResult analysis = (TranslocatorAnalysisResult) translocator;
+        if (analysis.hasSupport(context.getWorld(), x, y, z)) return true;
+        context.warn(new ChatComponentTranslation(analysis.supportWarning()));
+        return false;
+    }
+
     public boolean apply(IBlockApplyContext context, World world) {
         class RefCell {
 
@@ -423,6 +459,7 @@ public class PendingBlock extends Location {
             }
         }
 
+        if (success) context.madeProgress();
         return success ? ref.didSomething : false;
     }
 
@@ -494,6 +531,8 @@ public class PendingBlock extends Location {
         result = prime * result + ((arch == null) ? 0 : arch.hashCode());
         result = prime * result + ((mp == null) ? 0 : mp.hashCode());
         result = prime * result + ((cb == null) ? 0 : cb.hashCode());
+        result = prime * result + java.util.Objects.hashCode(translocator);
+        result = prime * result + java.util.Objects.hashCode(enderIO);
         result = prime * result + ((inventory == null) ? 0 : inventory.hashCode());
         result = prime * result + renderOrder;
         result = prime * result + buildOrder;
@@ -524,6 +563,8 @@ public class PendingBlock extends Location {
         if (cb == null) {
             if (other.cb != null) return false;
         } else if (!cb.equals(other.cb)) return false;
+        if (!java.util.Objects.equals(translocator, other.translocator)) return false;
+        if (!java.util.Objects.equals(enderIO, other.enderIO)) return false;
         if (inventory == null) {
             if (other.inventory != null) return false;
         } else if (!inventory.equals(other.inventory)) return false;
@@ -547,6 +588,11 @@ public class PendingBlock extends Location {
 
     public void generateSortKey() {
         sortKey = new PendingBlockSortKey(this);
+    }
+
+    public static void sortInBuildOrder(List<PendingBlock> blocks) {
+        blocks.forEach(PendingBlock::generateSortKey);
+        blocks.sort(Comparator.comparing(block -> block.sortKey));
     }
 
     public static class PendingBlockSortKey implements Comparable<PendingBlockSortKey> {
@@ -596,6 +642,8 @@ public class PendingBlock extends Location {
     public static final int ANALYZE_MP = 0b1 << counter++;
     public static final int ANALYZE_CB = 0b1 << counter++;
     public static final int ANALYZE_INV = 0b1 << counter++;
+    public static final int ANALYZE_TRANSLOCATOR = 0b1 << counter++;
+    public static final int ANALYZE_ENDER_IO = 0b1 << counter++;
     public static final int ANALYZE_ALL = -1;
 
     public PendingBlock analyze(TileEntity te, int flags) {
@@ -620,6 +668,15 @@ public class PendingBlock extends Location {
                 this.cb = CarpentersBlocksAnalysisResult.analyze(te);
             }
 
+            if ((flags & ANALYZE_TRANSLOCATOR) != 0 && Mods.Translocators.isModLoaded()) {
+                this.translocator = getBlock() == te.getBlockType() && spec.getBlockMeta() == te.getBlockMetadata() ?
+                    analyzeTranslocator(te) :
+                    null;
+            }
+            if ((flags & ANALYZE_ENDER_IO) != 0 && Mods.EnderIO.isModLoaded()) {
+                this.enderIO = getBlock() == te.getBlockType() ? analyzeEnderIO(te) : null;
+            }
+
             // Microcontroller parts are copied with the item (see MicrocontrollerCompat), not as an inventory
             if (
                 (flags & ANALYZE_INV) != 0 && te instanceof IInventory inventory &&
@@ -632,12 +689,26 @@ public class PendingBlock extends Location {
         return this;
     }
 
+    @Optional(Names.TRANSLOCATORS)
+    private ITileAnalysisIntegration analyzeTranslocator(TileEntity te) {
+        ITileAnalysisIntegration analysis = TranslocatorAnalysisResult.analyze(te);
+        if (analysis != null) buildOrder = Math.max(buildOrder, 100);
+        return analysis;
+    }
+
+    @Optional(Names.ENDER_I_O)
+    private static ITileAnalysisIntegration analyzeEnderIO(TileEntity te) {
+        return EnderIOAnalysisResult.analyze(te);
+    }
+
     public PendingBlock migrate() {
         if (gt != null) gt.migrate();
         if (ae != null) ae.migrate();
         if (arch != null) arch.migrate();
         if (mp != null) mp.migrate();
         if (cb != null) cb.migrate();
+        if (translocator != null) translocator.migrate();
+        if (enderIO != null) enderIO.migrate();
 
         return this;
     }

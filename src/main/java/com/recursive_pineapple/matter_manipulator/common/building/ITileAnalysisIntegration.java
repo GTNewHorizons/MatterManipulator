@@ -17,6 +17,14 @@ public interface ITileAnalysisIntegration {
 
     boolean getRequiredItemsForNewBlock(IBlockApplyContext context);
 
+    default boolean reserveForPlacement(IBlockApplyContext context) {
+        return true;
+    }
+
+    default boolean finishPlacement(IBlockApplyContext context) {
+        return true;
+    }
+
     void getItemTag(ItemStack stack);
 
     void getItemDetailsChat(List<IChatComponent> details);

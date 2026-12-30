@@ -228,7 +228,7 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
             return true;
         }
 
-        BlockSpec.fromBlock(source, world, s.x, s.y, s.z);
+        source = BlockSpec.fromBlock(source, world, s.x, s.y, s.z);
 
         if (source.isAir()) { return true; }
 
@@ -245,18 +245,10 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
             return true;
         }
 
-        BlockSpec.fromBlock(target, world, d.x, d.y, d.z);
+        target = BlockSpec.fromBlock(target, world, d.x, d.y, d.z);
 
         // check if we can remove the existing target block
-        boolean canPlace = switch (state.config.removeMode) {
-            case NONE -> target.getBlock().isAir(world, d.x, d.y, d.z);
-            case REPLACEABLE -> target.getBlock().isReplaceable(world, d.x, d.y, d.z);
-            case ALL -> true;
-        };
-
-        canPlace &= target.getBlock().getBlockHardness(world, d.x, d.y, d.z) >= 0;
-
-        if (!canPlace) {
+        if (!pendingMove.canReplace(world, d, target)) {
             sendErrorToPlayer(
                 player,
                 "mm.info.error.could_not_move_blocked_block.new",
@@ -297,47 +289,28 @@ public class FSMMove extends FSM<FSMMove.State, FSMMove> {
         Location s = move.left();
         Location d = move.right();
 
-        BlockSpec.fromBlock(source, world, s.x, s.y, s.z);
+        source = BlockSpec.fromBlock(source, world, s.x, s.y, s.z);
 
         if (source.isAir()) { return true; }
 
-        BlockSpec.fromBlock(target, world, d.x, d.y, d.z);
+        target = BlockSpec.fromBlock(target, world, d.x, d.y, d.z);
 
-        proxiedWorld.airX = d.x;
-        proxiedWorld.airY = d.y;
-        proxiedWorld.airZ = d.z;
-
-        // if we can't move the source block then skip it for now
-        if (!PendingMove.canStayAt(proxiedWorld, s, d, source) || !PendingMove.hasMultipartSupport(proxiedWorld, s, d)) {
+        int[] otherHalf = PendingMove.getOtherHalf(world, s.x, s.y, s.z);
+        Block sourceBlock = world.getBlock(s.x, s.y, s.z);
+        var result = pendingMove.tryMove(stack, world, proxiedWorld, s, source, d, target);
+        if (result == PendingMove.MoveResult.WAIT) {
             toMove.addFirst(move);
             return true;
         }
 
-        // consume eu first before doing anything
-        if (!target.getBlock().isAir(world, d.x, d.y, d.z) && !pendingMove.tryConsumePower(stack, world, d.x, d.y, d.z, target)) {
+        if (result == PendingMove.MoveResult.NO_POWER) {
             sendErrorToPlayer(player, "mm.info.error.out_of_eu");
             toMove.addLast(move);
             moveOperation = toMoveAmount;
             return false;
         }
 
-        if (!pendingMove.tryConsumePower(stack, world, s.x, s.y, s.z, source)) {
-            sendErrorToPlayer(player, "mm.info.error.out_of_eu");
-            toMove.addLast(move);
-            moveOperation = toMoveAmount;
-            return false;
-        }
-
-        // remove the existing block if needed
-        if (!target.getBlock().isAir(world, d.x, d.y, d.z)) {
-            pendingMove.removeBlock(world, d.x, d.y, d.z, target);
-        }
-
-        int[] otherHalf = PendingMove.getOtherHalf(world, s.x, s.y, s.z);
-        Block sourceBlock = world.getBlock(s.x, s.y, s.z);
-
-        // try to move the source block into the (now empty) target block
-        boolean moved = PendingMove.moveBlock(pendingMove, world, s, source, d, target);
+        boolean moved = result == PendingMove.MoveResult.MOVED;
 
         if (!moved) {
             sendErrorToPlayer(
