@@ -2,6 +2,7 @@ package com.recursive_pineapple.matter_manipulator.common.building.fsm;
 
 import java.util.Iterator;
 import java.util.List;
+import java.util.Random;
 
 import net.minecraft.world.World;
 
@@ -10,11 +11,13 @@ import com.recursive_pineapple.matter_manipulator.common.building.BlockSpec;
 import com.recursive_pineapple.matter_manipulator.common.building.ImmutableBlockSpec;
 import com.recursive_pineapple.matter_manipulator.common.building.PendingBlock;
 import com.recursive_pineapple.matter_manipulator.common.items.manipulator.Location;
+import com.recursive_pineapple.matter_manipulator.common.items.manipulator.MMConfig;
 import com.recursive_pineapple.matter_manipulator.common.items.manipulator.MMState;
 import com.recursive_pineapple.matter_manipulator.common.utils.scheduler.FSM;
 import com.recursive_pineapple.matter_manipulator.common.utils.voxels.CubeIterator;
 import com.recursive_pineapple.matter_manipulator.common.utils.voxels.CylinderIterator;
 import com.recursive_pineapple.matter_manipulator.common.utils.voxels.LineIterator;
+import com.recursive_pineapple.matter_manipulator.common.utils.voxels.ShapeIterator;
 import com.recursive_pineapple.matter_manipulator.common.utils.voxels.SphereIterator;
 
 import org.joml.Vector3i;
@@ -62,6 +65,7 @@ public class FSMGeomAnalyzer extends FSM<FSMGeomAnalyzer.State, FSMGeomAnalyzer>
     @FSM.Transition(from = State.NAMES.CHECK_VALIDITY, to = State.NAMES.FINISH)
     protected boolean invalidCoordinates() {
         if (!Location.areCompatible(state.config.coordA, state.config.coordB) || !state.config.coordA.isInWorld(world)) return true;
+        if (state.config.shape.requiresD() && !Location.areCompatible(state.config.coordA, state.config.coordD)) return true;
         return state.config.shape.requiresC() && (!Location.areCompatible(state.config.coordA, state.config.coordC) || !state.config.coordA.isInWorld(world));
     }
 
@@ -106,6 +110,7 @@ public class FSMGeomAnalyzer extends FSM<FSMGeomAnalyzer.State, FSMGeomAnalyzer>
                 state.config.coordB.toVec(),
                 state.config.coordC.toVec()
             );
+            case CONE, PYRAMID, TORUS, POLYGON_TUBE, PLANE, TRIANGLE, TETRAHEDRON -> createShapeIterator(state.config);
         };
 
         return true;
@@ -148,6 +153,8 @@ public class FSMGeomAnalyzer extends FSM<FSMGeomAnalyzer.State, FSMGeomAnalyzer>
             int buildOrder = order == 2 ? 0 : order == 1 ? 1 : 2;
 
             blocks.add(spec.instantiate(state.config.coordA.worldId, voxel.x, voxel.y, voxel.z).setOrders(renderOrder, buildOrder));
+        } else if (voxelIterator instanceof ShapeIterator shape) {
+            blocks.add(getBlock(shape, voxel, state.config, rng));
         }
 
         return true;
@@ -200,5 +207,33 @@ public class FSMGeomAnalyzer extends FSM<FSMGeomAnalyzer.State, FSMGeomAnalyzer>
     @FSM.Transition(from = State.NAMES.PROCESS_BLOCK, to = State.NAMES.FINISH)
     protected boolean blocksComplete() {
         return !blockIterator.hasNext();
+    }
+
+    public static ShapeIterator createShapeIterator(MMConfig config) {
+        return ShapeIterator.create(
+            config.shape,
+            config.coordA.toVec(),
+            config.coordB.toVec(),
+            config.coordC.toVec(),
+            config.shape.requiresD() ? config.coordD.toVec() : null,
+            config.shapeSides,
+            config.shapeRotation
+        );
+    }
+
+    /** @param voxel the block {@link ShapeIterator#next()} returned last */
+    public static PendingBlock getBlock(ShapeIterator shape, Vector3i voxel, MMConfig config, Random rng) {
+        int order = shape.getOrder(voxel);
+        ImmutableBlockSpec spec = switch (order) {
+            case 0 -> config.corners.get(rng);
+            case 1 -> config.edges.get(rng);
+            case 2 -> config.faces.get(rng);
+            default -> config.volumes.get(rng);
+        };
+        boolean isCornerOrEdge = order <= 1;
+        int renderOrder = isCornerOrEdge ? 1 : 2;
+        int buildOrder = isCornerOrEdge ? 1 : 0;
+
+        return spec.instantiate(config.coordA.worldId, voxel.x, voxel.y, voxel.z).setOrders(renderOrder, buildOrder);
     }
 }

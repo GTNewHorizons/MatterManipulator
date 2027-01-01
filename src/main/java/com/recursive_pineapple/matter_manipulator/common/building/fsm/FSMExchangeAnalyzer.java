@@ -109,6 +109,8 @@ public class FSMExchangeAnalyzer extends FSM<FSMExchangeAnalyzer.State, FSMExcha
         int y = voxel.y;
         int z = voxel.z;
 
+        if (state.config.isExcluded(x, y, z)) return true;
+
         if (!replacingAir) {
             if (world.isAirBlock(x, y, z)) return true;
         }
