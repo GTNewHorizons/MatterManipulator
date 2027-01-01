@@ -32,7 +32,7 @@ This project is at the point that it can take contributions without constant mer
 
 The tool has several modes which change its behaviour in various ways. They mainly affect which blocks the manipulator changes and how it changes them.
 
-The first mode is a basic geometry mode. It can only place standard blocks and it does not configure them in any way. It can place cuboids/flat planes, ellipsoids/spheres, cylinders, and lines. The shape dimensions are completely configurable, and the blocks that make them up can be changed.
+The first mode is a basic geometry mode. It can only place standard blocks and it does not configure them in any way. It can place lines, cuboids, ellipsoids/spheres, cylinders, cones, pyramids, toruses, polygon tubes, planes, triangles, and tetrahedrons. The shape dimensions are completely configurable, and the blocks that make them up can be changed.
 The mode has 4 block 'slots', but not every shape uses each slot. There are corners, edges, faces, and volumes. The block slots are used as expected. For example, if you wanted to make a hollow cuboid room, you could set the volumes to nothing, set the faces to glass, and set the edges + corners to stone bricks.
 
 The second mode is the cable mode, which allows you to place fluix cables and GT cables or pipes in lines. It will automatically connect GT cables/pipes together properly. If you replace an existing GT cable, the new cable will inherit the old cable's connections along with its new ones. It does not automatically colour cables (use querns' infinite spray can), though it will use the correct fluix cable if the original was coloured.
@@ -43,7 +43,7 @@ The fourth mode allows you to move a section of blocks from one area to another.
 
 The fifth mode allows you to copy + paste areas of machines. Currently, it only supports basic blocks, GT machines, and AE machines. It's possible to add more integrations, but I didn't think it was worth the effort. I'll take contributions if anyone wants to add support for a mod. Additionally, you can rotate, flip, or stack the copied blocks. You can edit the stack size by either clicking 'Edit Stack' then clicking 'Mark', or you can edit it in the edit transform screen.
 
-The final mode (although this is more of a global setting), is the remove mode. This will let you configure which existing blocks should be removed, if any. You can remove no blocks, replaceable blocks only (grass, leaves, etc), or all blocks.
+The final mode (although this is more of a global setting), is the remove mode. This will let you configure which existing blocks should be removed, if any. You can remove no blocks, replaceable blocks only (grass, leaves, etc), all blocks, or conflicting blocks only. 'Remove Conflicting' replaces existing blocks where the build places a block, but leaves them alone where the build has air.
 
 ## Block Placing & Removing
 
@@ -117,8 +117,22 @@ Most of the tool's configuration is done through a radial menu which can be acce
 
 Areas are configured by right clicking on a block, then moving the player's reticle to another location and right clicking. The tool will render structure hints wherever it would place a block, even while moving the coordinates (it uses structurelib for the hints). By default, the target location is whatever face the player is looking at, but the player can select an existing block by sneaking.
 
-Some geometry shapes require three coordinates to be configured, such as the cylinder.
+Some geometry shapes require three or four coordinates to be configured, such as the cylinder or tetrahedron.
 The cylinder will pin its second and third (B & C) coordinates to specific locations since it has special requirements for the algorithm. B will be pinned to one of the axis planes around A and configures the cylinder's size. C will be pinned to the plane's normal and configures the cylinder's height.
+
+The other shapes with more than two coordinates work like this:
+
+| Shape | Coordinates | Block slots |
+|---|---|---|
+| Cone | Same as the cylinder: A and B set the base, C sets the height | Edges (the base), faces, volumes |
+| Pyramid | Same as the cone | All |
+| Polygon tube | Same as the cylinder | All |
+| Torus | Same as the cylinder | Faces, volumes |
+| Plane | A, B, and C are three of its corners, the fourth is opposite A. Can be at any angle | Corners, edges, faces |
+| Triangle | A, B, and C are its corners. Can be at any angle | Corners, edges, faces |
+| Tetrahedron | A, B, C, and D are its corners | All |
+
+Pyramids and polygon tubes can have 3 to 64 sides and can be rotated in 90 degree steps. Both settings are in the edit transform screen.
 
 To start building, the player has to hold shift + right click for 10 ticks (as a precaution, since there isn't an undo button). After that, the tool will place blocks in several batches. The amount placed and the interval between batches depends on the tool's tier. The tool will play a sound wherever it places or removes blocks; it won't spam several sounds in one, it'll calculate the centre point before playing anything.
 

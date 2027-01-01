@@ -92,6 +92,12 @@ public enum Messages {
         state.config.action = null;
     }))),
     SetShape(server(enumPacket(Shape.values(), (state, value) -> state.config.shape = value))),
+    SetShapeSides(server(intPacket((player, stack, manipulator, state, value) -> {
+        state.config.shapeSides = Math.max(3, Math.min(64, value));
+    }))),
+    SetShapeRotation(server(intPacket((player, stack, manipulator, state, value) -> {
+        state.config.shapeRotation = Math.floorMod(value, 4);
+    }))),
     SetLinkExternalHubs(server(simple((player, stack, manipulator, state) -> {
         state.config.linkExternalHubs = !state.config.linkExternalHubs;
     }))),
@@ -104,6 +110,7 @@ public enum Messages {
         state.config.coordAOffset = new Vector3i();
         state.config.coordBOffset = null;
         state.config.coordCOffset = null;
+        state.config.coordDOffset = null;
     }))),
     SetB(server(locationPacket((player, stack, manipulator, state, location) -> {
         state.config.coordB = new Location(player.worldObj, location);
@@ -114,6 +121,7 @@ public enum Messages {
         state.config.coordAOffset = null;
         state.config.coordBOffset = new Vector3i();
         state.config.coordCOffset = null;
+        state.config.coordDOffset = null;
     }))),
     SetC(server(locationPacket((player, stack, manipulator, state, location) -> {
         state.config.coordC = new Location(player.worldObj, location);
@@ -124,6 +132,10 @@ public enum Messages {
         state.config.coordAOffset = null;
         state.config.coordBOffset = null;
         state.config.coordCOffset = new Vector3i();
+        state.config.coordDOffset = null;
+    }))),
+    SetD(server(locationPacket((player, stack, manipulator, state, location) -> {
+        state.config.coordD = new Location(player.worldObj, location);
     }))),
     SwapRegion(server(simple((player, stack, manipulator, state) -> {
         Location coordA = state.config.coordA;
@@ -169,6 +181,13 @@ public enum Messages {
                 .sub(lookingAt);
         }
 
+        if (state.config.coordD == null) {
+            state.config.coordDOffset = null;
+        } else {
+            state.config.coordDOffset = state.config.coordD.toVec()
+                .sub(lookingAt);
+        }
+
     }))),
     MoveHere(server(simple((player, stack, manipulator, state) -> {
         if (state.config.shape.requiresC()) {
@@ -183,6 +202,13 @@ public enum Messages {
                 Vector3i newC = new Vector3i(newA).add(offsetC);
 
                 ItemMatterManipulator.moveCableCorners(state, new Vector3i(newA).sub(state.config.coordA.toVec()));
+
+                if (state.config.coordD != null) {
+                    Vector3i newD = state.config.coordD.toVec()
+                        .sub(state.config.coordA.toVec())
+                        .add(newA);
+                    state.config.coordD = new Location(player.getEntityWorld(), newD);
+                }
 
                 state.config.coordA = new Location(player.getEntityWorld(), newA);
                 state.config.coordB = new Location(player.getEntityWorld(), newB);
@@ -208,9 +234,11 @@ public enum Messages {
         state.config.coordA = null;
         state.config.coordB = null;
         state.config.coordC = null;
+        state.config.coordD = null;
         state.config.coordAOffset = null;
         state.config.coordBOffset = null;
         state.config.coordCOffset = null;
+        state.config.coordDOffset = null;
         state.config.cableCorners = null;
     }))),
     AddCableCorner(server(locationPacket((player, stack, manipulator, state, location) -> {
