@@ -4,6 +4,7 @@ import static com.recursive_pineapple.matter_manipulator.common.utils.Mods.Appli
 import static com.recursive_pineapple.matter_manipulator.common.utils.Mods.GregTech;
 
 import java.util.ArrayList;
+import java.util.List;
 import java.util.function.BiConsumer;
 
 import net.minecraft.client.Minecraft;
@@ -30,6 +31,7 @@ import com.gtnewhorizons.modularui.common.internal.network.NetworkUtils;
 import com.recursive_pineapple.matter_manipulator.GlobalMMConfig.DebugConfig;
 import com.recursive_pineapple.matter_manipulator.MMMod;
 import com.recursive_pineapple.matter_manipulator.asm.Optional;
+import com.recursive_pineapple.matter_manipulator.common.items.manipulator.Exclusion;
 import com.recursive_pineapple.matter_manipulator.common.items.manipulator.ItemMatterManipulator;
 import com.recursive_pineapple.matter_manipulator.common.items.manipulator.Location;
 import com.recursive_pineapple.matter_manipulator.common.items.manipulator.MMRenderer;
@@ -92,6 +94,12 @@ public enum Messages {
         state.config.action = null;
     }))),
     SetShape(server(enumPacket(Shape.values(), (state, value) -> state.config.shape = value))),
+    SetShapeSides(server(intPacket((player, stack, manipulator, state, value) -> {
+        state.config.shapeSides = Math.max(3, Math.min(64, value));
+    }))),
+    SetShapeRotation(server(intPacket((player, stack, manipulator, state, value) -> {
+        state.config.shapeRotation = Math.floorMod(value, 4);
+    }))),
     SetLinkExternalHubs(server(simple((player, stack, manipulator, state) -> {
         state.config.linkExternalHubs = !state.config.linkExternalHubs;
     }))),
@@ -104,6 +112,7 @@ public enum Messages {
         state.config.coordAOffset = new Vector3i();
         state.config.coordBOffset = null;
         state.config.coordCOffset = null;
+        state.config.coordDOffset = null;
     }))),
     SetB(server(locationPacket((player, stack, manipulator, state, location) -> {
         state.config.coordB = new Location(player.worldObj, location);
@@ -114,34 +123,32 @@ public enum Messages {
         state.config.coordAOffset = null;
         state.config.coordBOffset = new Vector3i();
         state.config.coordCOffset = null;
+        state.config.coordDOffset = null;
     }))),
     SetC(server(locationPacket((player, stack, manipulator, state, location) -> {
         state.config.coordC = new Location(player.worldObj, location);
-        state.config.cableCorners = null;
     }))),
     MoveC(server(simple((player, stack, manipulator, state) -> {
         state.config.action = PendingAction.MOVING_COORDS;
         state.config.coordAOffset = null;
         state.config.coordBOffset = null;
         state.config.coordCOffset = new Vector3i();
+        state.config.coordDOffset = null;
+    }))),
+    SetD(server(locationPacket((player, stack, manipulator, state, location) -> {
+        state.config.coordD = new Location(player.worldObj, location);
+    }))),
+    SetPaste(server(locationPacket((player, stack, manipulator, state, location) -> {
+        state.config.pastePoint = new Location(player.worldObj, location);
     }))),
     SwapRegion(server(simple((player, stack, manipulator, state) -> {
         Location coordA = state.config.coordA;
-        Location coordB = state.config.coordB;
-        Location coordC = state.config.coordC;
+        Location pastePoint = state.config.pastePoint;
 
-        if (coordA == null || coordB == null || coordC == null) return;
+        if (coordA == null || state.config.coordB == null || pastePoint == null) return;
 
-        Vector3i newCoordBVector = new Vector3i(
-            coordC.x + coordB.x - coordA.x,
-            coordC.y + coordB.y - coordA.y,
-            coordC.z + coordB.z - coordA.z
-        );
-
-        state.config.coordA = coordC;
-        state.config.coordB = new Location(player.worldObj, newCoordBVector);
-        state.config.coordC = coordA;
-        state.config.cableCorners = null;
+        ItemMatterManipulator.moveRegion(state, pastePoint.worldId, pastePoint.toVec().sub(coordA.toVec()));
+        state.config.pastePoint = coordA;
     }))),
     MoveAll(server(simple((player, stack, manipulator, state) -> {
         state.config.action = PendingAction.MOVING_COORDS;
@@ -169,49 +176,28 @@ public enum Messages {
                 .sub(lookingAt);
         }
 
+        if (state.config.coordD == null) {
+            state.config.coordDOffset = null;
+        } else {
+            state.config.coordDOffset = state.config.coordD.toVec()
+                .sub(lookingAt);
+        }
+
     }))),
     MoveHere(server(simple((player, stack, manipulator, state) -> {
-        if (state.config.shape.requiresC()) {
-            if (Location.areCompatible(state.config.coordA, state.config.coordB, state.config.coordC)) {
-                Vector3i offsetB = state.config.coordB.toVec()
-                    .sub(state.config.coordA.toVec());
-                Vector3i offsetC = state.config.coordC.toVec()
-                    .sub(state.config.coordA.toVec());
+        Location coordA = state.config.coordA;
 
-                Vector3i newA = MMUtils.getLookingAtLocation(player);
-                Vector3i newB = new Vector3i(newA).add(offsetB);
-                Vector3i newC = new Vector3i(newA).add(offsetC);
+        if (!Location.areCompatible(coordA, state.config.coordB)) return;
 
-                ItemMatterManipulator.moveCableCorners(state, new Vector3i(newA).sub(state.config.coordA.toVec()));
+        Vector3i offset = MMUtils.getLookingAtLocation(player)
+            .sub(coordA.toVec());
 
-                state.config.coordA = new Location(player.getEntityWorld(), newA);
-                state.config.coordB = new Location(player.getEntityWorld(), newB);
-                state.config.coordC = new Location(player.getEntityWorld(), newC);
-            }
-        } else {
-            if (Location.areCompatible(state.config.coordA, state.config.coordB)) {
-                Vector3i offsetB = state.config.coordB.toVec()
-                    .sub(state.config.coordA.toVec());
-
-                Vector3i newA = MMUtils.getLookingAtLocation(player);
-                Vector3i newB = new Vector3i(newA).add(offsetB);
-
-                ItemMatterManipulator.moveCableCorners(state, new Vector3i(newA).sub(state.config.coordA.toVec()));
-
-                state.config.coordA = new Location(player.getEntityWorld(), newA);
-                state.config.coordB = new Location(player.getEntityWorld(), newB);
-            }
-        }
+        ItemMatterManipulator.moveRegion(state, player.worldObj.provider.dimensionId, offset);
     }))),
     ClearCoords(server(simple((player, stack, manipulator, state) -> {
         state.config.action = null;
-        state.config.coordA = null;
-        state.config.coordB = null;
-        state.config.coordC = null;
-        state.config.coordAOffset = null;
-        state.config.coordBOffset = null;
-        state.config.coordCOffset = null;
-        state.config.cableCorners = null;
+        ItemMatterManipulator.clearRegion(state);
+        state.config.pastePoint = null;
     }))),
     AddCableCorner(server(locationPacket((player, stack, manipulator, state, location) -> {
         ItemMatterManipulator.addCableCorner(state, location);
@@ -219,11 +205,8 @@ public enum Messages {
     RemoveLastCableCorner(server(simple((player, stack, manipulator, state) -> {
         ItemMatterManipulator.removeLastCableCorner(state);
     }))),
-    MoveCablePath(server(locationPacket((player, stack, manipulator, state, offset) -> {
-        if (state.config.coordA != null) state.config.coordA.offset(offset.x, offset.y, offset.z);
-        if (state.config.coordB != null) state.config.coordB.offset(offset.x, offset.y, offset.z);
-
-        ItemMatterManipulator.moveCableCorners(state, offset);
+    MoveRegion(server(locationPacket((player, stack, manipulator, state, offset) -> {
+        ItemMatterManipulator.moveRegion(state, player.worldObj.provider.dimensionId, offset);
     }))),
     ClearTransform(server(simple((player, stack, manipulator, state) -> {
         state.config.transform = new Transform();
@@ -231,17 +214,37 @@ public enum Messages {
     }))),
     MarkCopy(server(simple((player, stack, manipulator, state) -> {
         state.config.action = PendingAction.MARK_COPY_A;
-        state.config.coordA = null;
-        state.config.coordB = null;
+        ItemMatterManipulator.clearRegion(state);
     }))),
     MarkCut(server(simple((player, stack, manipulator, state) -> {
         state.config.action = PendingAction.MARK_CUT_A;
-        state.config.coordA = null;
-        state.config.coordB = null;
+        ItemMatterManipulator.clearRegion(state);
     }))),
     MarkPaste(server(simple((player, stack, manipulator, state) -> {
         state.config.action = PendingAction.MARK_PASTE;
-        state.config.coordC = null;
+        state.config.pastePoint = null;
+    }))),
+    RemoveLastExclusion(server(simple((player, stack, manipulator, state) -> {
+        List<Exclusion> exclusions = state.config.exclusions;
+
+        if (exclusions != null && !exclusions.isEmpty()) exclusions.remove(exclusions.size() - 1);
+    }))),
+    ClearExclusions(server(simple((player, stack, manipulator, state) -> { state.config.exclusions = null; }))),
+    SelectExclusion(server(intPacket((player, stack, manipulator, state, index) -> {
+        state.config.selectedExclusionIndex = index;
+    }))),
+    SetExclusionA(server(locationPacket((player, stack, manipulator, state, location) -> {
+        Exclusion exclusion = state.config.getSelectedExclusion();
+
+        if (exclusion != null) exclusion.a = location;
+    }))),
+    SetExclusionB(server(locationPacket((player, stack, manipulator, state, location) -> {
+        Exclusion exclusion = state.config.getSelectedExclusion();
+
+        if (exclusion != null) exclusion.b = location;
+    }))),
+    RemoveExclusion(server(simple((player, stack, manipulator, state) -> {
+        if (state.config.getSelectedExclusion() != null) state.config.exclusions.remove(state.config.selectedExclusionIndex);
     }))),
     GetRequiredItems(server(intPacket((player, stack, manipulator, state, value) -> {
         if (state.config.placeMode != PlaceMode.COPYING) { return; }

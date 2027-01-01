@@ -93,6 +93,7 @@ import com.recursive_pineapple.matter_manipulator.common.uplink.IUplinkMulti;
 import com.recursive_pineapple.matter_manipulator.common.utils.MMUtils;
 import com.recursive_pineapple.matter_manipulator.common.utils.Mods;
 import com.recursive_pineapple.matter_manipulator.common.utils.Mods.Names;
+import com.recursive_pineapple.matter_manipulator.common.utils.voxels.ShapeIterator;
 
 import org.joml.Vector3f;
 import org.joml.Vector3i;
@@ -180,7 +181,7 @@ public class MMState {
         return copy;
     }
 
-    private static final int LASTEST_JSON_VERSION = 3;
+    private static final int LASTEST_JSON_VERSION = 4;
     private static final int LASTEST_DATA_VERSION = 0;
 
     private static void migrateJson(JsonObject obj) {
@@ -227,6 +228,14 @@ public class MMState {
             }
 
             version = 3;
+        }
+
+        if (version == 3) {
+            if (obj.get("config") instanceof JsonObject config && config.has("coordC")) {
+                config.add("pastePoint", config.remove("coordC"));
+            }
+
+            version = 4;
         }
 
         obj.addProperty("jv", version);
@@ -429,30 +438,30 @@ public class MMState {
     private List<PendingBlock> getAnalysis(World world, DistanceFilter filter) {
         Location coordA = config.coordA;
         Location coordB = config.coordB;
-        Location coordC = config.coordC;
+        Location pastePoint = config.pastePoint;
 
-        if (!Location.areCompatible(coordA, coordB, coordC) || !coordA.isInWorld(world)) { return new ArrayList<>(); }
+        if (!Location.areCompatible(coordA, coordB, pastePoint) || !coordA.isInWorld(world)) { return new ArrayList<>(); }
 
         Transform t = config.placeMode == PlaceMode.COPYING ? getTransform() : null;
 
         if (t != null) t.cacheRotation();
 
-        Predicate<Vector3i> keepSource = null;
+        Predicate<Vector3i> keepSource = voxel -> !config.isExcluded(voxel.x, voxel.y, voxel.z);
         Vector3i clipMin = null, clipMax = null;
 
         if (filter != null && (t == null || config.arraySpan == null)) {
             Vector3i dest = new Vector3i();
 
-            keepSource = voxel -> {
+            keepSource = keepSource.and(voxel -> {
                 dest.set(voxel).sub(coordA.x, coordA.y, coordA.z);
                 if (t != null) t.apply(dest);
 
-                return filter.keep(dest.x + coordC.x, dest.y + coordC.y, dest.z + coordC.z);
-            };
+                return filter.keep(dest.x + pastePoint.x, dest.y + pastePoint.y, dest.z + pastePoint.z);
+            });
 
             int r = filter.maxDistance;
-            Vector3i c1 = toSource(filter.x - r - coordC.x, filter.y - r - coordC.y, filter.z - r - coordC.z, t);
-            Vector3i c2 = toSource(filter.x + r - coordC.x, filter.y + r - coordC.y, filter.z + r - coordC.z, t);
+            Vector3i c1 = toSource(filter.x - r - pastePoint.x, filter.y - r - pastePoint.y, filter.z - r - pastePoint.z, t);
+            Vector3i c2 = toSource(filter.x + r - pastePoint.x, filter.y + r - pastePoint.y, filter.z + r - pastePoint.z, t);
 
             clipMin = new Vector3i(c1).min(c2)
                 .add(coordA.x, coordA.y, coordA.z)
@@ -489,9 +498,9 @@ public class MMState {
 
             // offset to the correct location (needs to be after rotating)
             for (PendingBlock block : analysis.blocks) {
-                block.x += coordC.x;
-                block.y += coordC.y;
-                block.z += coordC.z;
+                block.x += pastePoint.x;
+                block.y += pastePoint.y;
+                block.z += pastePoint.z;
             }
 
             // copy the blocks (arraying)
@@ -514,12 +523,12 @@ public class MMState {
                         copy.add(dup);
                     }
 
-                    if (AppliedEnergistics2.isModLoaded()) giveCopiedP2PInputsNewFrequencies(copy, coordC, d);
+                    if (AppliedEnergistics2.isModLoaded()) giveCopiedP2PInputsNewFrequencies(copy, pastePoint, d);
 
                     analysis.blocks.addAll(copy);
                 });
             } else if (AppliedEnergistics2.isModLoaded()) {
-                giveCopiedP2PInputsNewFrequencies(analysis.blocks, coordC, new Vector3i());
+                giveCopiedP2PInputsNewFrequencies(analysis.blocks, pastePoint, new Vector3i());
             }
 
             analysis.deltas = t.apply(analysis.deltas);
@@ -527,9 +536,9 @@ public class MMState {
             t.uncacheRotation();
         } else {
             for (PendingBlock block : analysis.blocks) {
-                block.x += coordC.x;
-                block.y += coordC.y;
-                block.z += coordC.z;
+                block.x += pastePoint.x;
+                block.y += pastePoint.y;
+                block.z += pastePoint.z;
             }
         }
 
@@ -797,6 +806,8 @@ public class MMState {
             int x = voxel.x;
             int y = voxel.y;
             int z = voxel.z;
+
+            if (config.isExcluded(x, y, z)) continue;
 
             if (filter != null && !filter.keep(x, y, z)) continue;
 
@@ -1165,6 +1176,8 @@ public class MMState {
             if (!Location.areCompatible(coordA, coordC) || !coordA.isInWorld(world)) { return new ArrayList<>(); }
         }
 
+        if (config.shape.requiresD() && !Location.areCompatible(coordA, config.coordD)) return new ArrayList<>();
+
         int x1 = config.coordA.x;
         int y1 = config.coordA.y;
         int z1 = config.coordA.z;
@@ -1196,6 +1209,16 @@ public class MMState {
             }
             case CYLINDER: {
                 iterateCylinder(pending, coordA.toVec(), coordB.toVec(), coordC.toVec(), filter);
+                break;
+            }
+            case CONE:
+            case PYRAMID:
+            case TORUS:
+            case POLYGON_TUBE:
+            case PLANE:
+            case TRIANGLE:
+            case TETRAHEDRON: {
+                iterateShape(pending, filter);
                 break;
             }
         }
@@ -1476,6 +1499,23 @@ public class MMState {
         }
     }
 
+    private void iterateShape(ArrayList<PendingBlock> pending, DistanceFilter filter) {
+        XSTR rng = new XSTR(config.hashCode());
+        ShapeIterator shape = FSMGeomAnalyzer.createShapeIterator(config);
+        boolean isMixed = !hasOneSpecEach(config.corners, config.edges, config.faces, config.volumes);
+
+        while (shape.hasNext()) {
+            Vector3i voxel = shape.next();
+            boolean isFar = filter != null && !filter.keep(voxel.x, voxel.y, voxel.z);
+
+            // far blocks of a mix still take their random pick, or the mix would change as the player moves
+            if (isFar && !isMixed) continue;
+
+            PendingBlock block = FSMGeomAnalyzer.getBlock(shape, voxel, config, rng);
+            if (!isFar) pending.add(block);
+        }
+    }
+
     /**
      * @Deprecated see {@link com.recursive_pineapple.matter_manipulator.common.utils.voxels.CylinderIterator}
      */
@@ -1738,13 +1778,32 @@ public class MMState {
         LINE,
         CUBE,
         SPHERE,
-        CYLINDER;
+        CYLINDER,
+        CONE,
+        PYRAMID,
+        TORUS,
+        POLYGON_TUBE,
+        PLANE,
+        TRIANGLE,
+        TETRAHEDRON;
 
         public boolean requiresC() {
             return switch (this) {
                 case LINE, CUBE, SPHERE -> false;
-                case CYLINDER -> true;
+                case CYLINDER, CONE, PYRAMID, TORUS, POLYGON_TUBE, PLANE, TRIANGLE, TETRAHEDRON -> true;
             };
+        }
+
+        /** A and B are the base, C is the height */
+        public boolean isAxial() {
+            return switch (this) {
+                case CYLINDER, CONE, PYRAMID, TORUS, POLYGON_TUBE -> true;
+                case LINE, CUBE, SPHERE, PLANE, TRIANGLE, TETRAHEDRON -> false;
+            };
+        }
+
+        public boolean requiresD() {
+            return this == TETRAHEDRON;
         }
     }
 
@@ -1761,6 +1820,10 @@ public class MMState {
         EXCH_SET_REPLACE,
         PICK_CABLE,
         MARK_ARRAY,
+        MARK_EXCLUDE_A,
+        MARK_EXCLUDE_B,
+        MARK_INCLUDE_A,
+        MARK_INCLUDE_B,
     }
 
     public static enum BlockSelectMode {
@@ -1774,7 +1837,8 @@ public class MMState {
     public static enum BlockRemoveMode {
         NONE,
         REPLACEABLE,
-        ALL
+        ALL,
+        CONFLICTING
     }
 
     public static enum InterfaceCopyMode {

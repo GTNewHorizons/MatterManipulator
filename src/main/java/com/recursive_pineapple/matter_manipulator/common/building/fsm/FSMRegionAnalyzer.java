@@ -3,6 +3,7 @@ package com.recursive_pineapple.matter_manipulator.common.building.fsm;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
+import java.util.function.Predicate;
 
 import net.minecraft.world.World;
 
@@ -42,6 +43,7 @@ public class FSMRegionAnalyzer extends FSM<FSMRegionAnalyzer.State, FSMRegionAna
     public final Location a;
     public final Location b;
     public final boolean checkTiles;
+    public final Predicate<Vector3i> keep;
     public final List<PendingBlock> blocks;
     public final Vector3i deltas;
 
@@ -49,16 +51,17 @@ public class FSMRegionAnalyzer extends FSM<FSMRegionAnalyzer.State, FSMRegionAna
     protected Iterator<Vector3i> voxelIterator;
 
     public FSMRegionAnalyzer(World world, Location a, Location b, boolean checkTiles) {
-        this(world, a, b, checkTiles, new ArrayList<>());
+        this(world, a, b, checkTiles, voxel -> true, new ArrayList<>());
     }
 
-    public FSMRegionAnalyzer(World world, Location a, Location b, boolean checkTiles, List<PendingBlock> list) {
+    public FSMRegionAnalyzer(World world, Location a, Location b, boolean checkTiles, Predicate<Vector3i> keep, List<PendingBlock> list) {
         super(State.CHECK_VALIDITY, State.FINISH);
 
         this.world = world;
         this.a = a;
         this.b = b;
         this.checkTiles = checkTiles;
+        this.keep = keep;
         this.blocks = list;
 
         if (a == null || b == null || world.provider.dimensionId != a.worldId || a.worldId != b.worldId) {
@@ -96,6 +99,8 @@ public class FSMRegionAnalyzer extends FSM<FSMRegionAnalyzer.State, FSMRegionAna
         if (!voxelIterator.hasNext()) return true;
 
         Vector3i voxel = voxelIterator.next();
+
+        if (!keep.test(voxel)) return true;
 
         BlockSpec spec = BlockSpec.fromBlock(null, world, voxel.x, voxel.y, voxel.z);
 
