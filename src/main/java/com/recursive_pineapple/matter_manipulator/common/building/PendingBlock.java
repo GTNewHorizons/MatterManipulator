@@ -237,6 +237,22 @@ public class PendingBlock extends Location {
         return spec.isFree();
     }
 
+    /**
+     * Whether this block drops without the block it hangs on
+     */
+    public boolean needsSupport() {
+        return mp != null || InteropConstants.needsSupport(spec);
+    }
+
+    /**
+     * Whether the block this one hangs on is already there
+     */
+    public boolean hasSupport(World world) {
+        if (mp != null) return ((MultipartAnalysisResult) mp).hasSupport(world, x, y, z);
+
+        return InteropConstants.hasSupport(world, spec, x, y, z);
+    }
+
     public PendingBlock clone() {
         PendingBlock dup = new PendingBlock();
 

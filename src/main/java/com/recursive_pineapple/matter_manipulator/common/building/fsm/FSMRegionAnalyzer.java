@@ -10,6 +10,7 @@ import com.recursive_pineapple.matter_manipulator.GlobalMMConfig;
 import com.recursive_pineapple.matter_manipulator.MMMod;
 import com.recursive_pineapple.matter_manipulator.common.building.BlockSpec;
 import com.recursive_pineapple.matter_manipulator.common.building.PendingBlock;
+import com.recursive_pineapple.matter_manipulator.common.building.PendingMove;
 import com.recursive_pineapple.matter_manipulator.common.items.manipulator.Location;
 import com.recursive_pineapple.matter_manipulator.common.utils.MMUtils;
 import com.recursive_pineapple.matter_manipulator.common.utils.scheduler.FSM;
@@ -106,9 +107,9 @@ public class FSMRegionAnalyzer extends FSM<FSMRegionAnalyzer.State, FSMRegionAna
             pending.analyze(world.getTileEntity(voxel.x, voxel.y, voxel.z), PendingBlock.ANALYZE_ALL & ~PendingBlock.ANALYZE_ARCH);
         }
 
-        // FMP blocks (multiparts) depend on adjacent blocks for support,
+        // FMP blocks (multiparts), vis relays and the like depend on adjacent blocks for support,
         // so they must be placed after regular blocks.
-        if (pending.mp != null) {
+        if (PendingMove.isAttached(world, voxel.x, voxel.y, voxel.z)) {
             pending.buildOrder = Math.max(pending.buildOrder, 100);
         }
 
